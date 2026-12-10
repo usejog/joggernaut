@@ -2403,6 +2403,15 @@ def junit_results(path):
     def add(fields, out):
         res.setdefault(json.dumps(fields), []).append(out)
 
+    def add_error(where, suites, file_, kind, element):
+        # Use the message, else the whole text (a traceback can end with a note). Blank
+        # addresses and numbers; keep only a digest since the message can hold a secret.
+        msg = (element.get("message") or (element.text or "")).strip()
+        msg = re.sub(r"0[xX][0-9a-fA-F]+|\d+(?:\.\d+)*(?:[eE][-+]?\d+)?", "#", " ".join(msg.split()))
+        msg = "message %s" % hashlib.sha256(msg.encode()).hexdigest()[:8] if msg else ""
+        key = json.dumps([where, suites, file_, kind, element.get("type") or "", msg])
+        errs[key] = errs.get(key, 0) + 1
+
     for f in junit_files(path):
         try:
             root = ET.parse(f).getroot()
@@ -2428,15 +2437,7 @@ def junit_results(path):
           # a collection error) shows; numbers in the message (times, ids) are blanked.
           for c in suite:
               if local(c.tag) in FAILED_TAGS:
-                  # The message, else the whole text (a traceback's error line can be followed by
-                  # notes). Addresses and numbers blanked (times, ids, line numbers); a text that
-                  # differs otherwise, a temporary path say, counts as another error: the cautious
-                  # side for `tests`. Keyed by a short hash, never shown: it can hold a secret.
-                  msg = (c.get("message") or (c.text or "")).strip()
-                  msg = re.sub(r"0[xX][0-9a-fA-F]+|\d+(?:\.\d+)*(?:[eE][-+]?\d+)?", "#", " ".join(msg.split()))
-                  msg = "message %s" % hashlib.sha256(msg.encode()).hexdigest()[:8] if msg else ""
-                  k = json.dumps([where, suite_path, suite_file, local(c.tag), c.get("type") or "", msg])
-                  errs[k] = errs.get(k, 0) + 1
+                  add_error(where, suite_path, suite_file, local(c.tag), c)
           for tc in [c for c in suite if local(c.tag) == "testcase"]:
             cases += 1
             out = case_outcome(tc)
@@ -2480,8 +2481,7 @@ def junit_results(path):
             if local(e.tag) == "testsuites":
                 for c in e:
                     if local(c.tag) in FAILED_TAGS:
-                        k = json.dumps([where, path_, efile, "(on the report) " + local(c.tag), c.get("type") or ""])
-                        errs[k] = errs.get(k, 0) + 1
+                        add_error(where, path_, efile, "(on the report) " + local(c.tag), c)
             inner = list(e.iter())
             cases_in = [c for c in inner if local(c.tag) == "testcase"]
             holders = cases_in + [s for s in inner if local(s.tag) in ("testsuite", "testsuites")]
@@ -2580,7 +2580,7 @@ def cmd_tests(a):
            "new_suite_errors": [show_test(s) + (" (%d)" % k if k > 1 else "") for s, k in suite_errors],
            "verdict": "tests kept" if ok else "FAIL: tests lost or newly failing", "notes": []}
     # What the ids can't tell, said where it could change the reading.
-    if any(len(json.loads(k)) == 6 and json.loads(k)[3] in FAILED_TAGS for k in ec):
+    if any(len(k) == 6 and k[3].removeprefix("(on the report) ") in FAILED_TAGS for k in map(json.loads, ec)):
         res["notes"].append(
             "suite errors are matched by kind and by message with its numbers blanked: two that differ only in a"
             " number (fixtures/http/401 and /403) read as one, and a message that holds a generated name (a"

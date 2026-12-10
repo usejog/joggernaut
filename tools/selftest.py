@@ -904,6 +904,18 @@ r = two_reports('<testsuite name="s"><error type="RuntimeError" message="worker 
                 '<testcase classname="k" name="x"/></testsuite>')
 if r.returncode != 0:
     bad.append("tests: a suite error whose message differs only in numbers counted as new\n" + r.stdout + r.stderr)
+# Report-level errors need the same message comparison, even on a nested <testsuites>.
+report = '<testsuites>%s<testsuite name="unit"><testcase name="ok"/></testsuite></testsuites>'
+for before, after, code in (
+        ('<error type="E" message="cleanup failed"/>', '<error type="E" message="collection failed"/>', 1),
+        ('<testsuites><failure type="E">cleanup failed</failure></testsuites>',
+         '<testsuites><failure type="E">collection failed</failure></testsuites>', 1),
+        ('<error type="E" message="worker 12 stopped"/>', '<error type="E" message="worker 7 stopped"/>', 0)):
+    r = two_reports(report % before, report % after)
+    if r.returncode != code or (code and "new suite error" not in r.stdout) or "numbers blanked" not in r.stdout:
+        bad.append("tests: report-level error messages compared incorrectly\n" + r.stdout + r.stderr)
+    if "collection failed" in r.stdout + r.stderr:
+        bad.append("tests: a report-level error message was printed")
 # cachelog: messages match from the line's start, so text inside a key can't pass for one
 code = ("import importlib.util,sys;s=importlib.util.spec_from_file_location('m',sys.argv[1]);m=importlib.util.module_from_spec(s);"
         "s.loader.exec_module(m);f=lambda l:[x for r,x in m.CACHE_OUTCOMES if r.search(l)][:1];"
