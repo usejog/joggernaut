@@ -517,6 +517,8 @@ def window_end(created):
 
 
 def cmd_fetch(a):
+    if a.limit < 1:
+        die("--limit must be at least 1")
     if a.created:
         end = window_end(a.created)
         if end is None or end > datetime.now().timestamp():

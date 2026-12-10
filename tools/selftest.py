@@ -564,6 +564,17 @@ with tempfile.TemporaryDirectory() as t:
     r, n = fetch(["completed"] * 6, *window)
     if r.returncode != 0 or n != 6:
         bad.append("fetch: a finished window should be written whole (%r runs)\n%s" % (n, r.stderr))
+    existing = t + "/previous.jsonl"
+    saved = json.dumps(rows[0]) + "\n"
+    for limit in ("0", "-1"):
+        with open(existing, "w") as keep:
+            keep.write(saved)
+        r = subprocess.run([sys.executable, M, "fetch", "--repo", "o/r", "--limit", limit, "--out", existing],
+                           cwd=t, env=env, capture_output=True, text=True)
+        with open(existing) as keep:
+            if r.returncode != 2 or "--limit" not in r.stderr or keep.read() != saved:
+                bad.append("fetch: --limit %s should be refused without replacing the previous history\n%s%s"
+                           % (limit, r.stdout, r.stderr))
     # #22: each run records how it was read: the window, or null without one.
     for extra, want in ((list(window), window[1]), ([], None)):
         out = t + "/out/window-%s.jsonl" % bool(extra)
