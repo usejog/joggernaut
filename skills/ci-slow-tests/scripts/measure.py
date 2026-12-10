@@ -937,6 +937,11 @@ def executions(r):
     key = lambda j: (j.get("name"), j.get("started_at"), j.get("completed_at"))
     first, seen, jobs = {}, set(), []
     for j in r.get("jobs", []):
+        # A job cancelled in the queue can have both timestamps without ever using a
+        # runner. Keep older records with no runner field and jobs whose steps did run.
+        if (j.get("conclusion") == "cancelled" and "runner_name" in j and not j["runner_name"]
+                and not any(s.get("started_at") and s.get("conclusion") != "skipped" for s in j.get("steps", []))):
+            continue
         if j.get("id") is not None and (j["id"], j.get("run_attempt", 1)) in seen:
             continue  # the same job twice (pages that overlapped)
         seen.add((j.get("id"), j.get("run_attempt", 1)))

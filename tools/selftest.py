@@ -3173,6 +3173,33 @@ def _split(t, rows, *flags):
 
 
 with tempfile.TemporaryDirectory() as t:
+    def cost_window(first):
+        ok = [_cr(first + i, [_J("started", 0, secs, labels=("active",))])
+              for i, secs in enumerate((30, 60, 90, 240, 300))]
+        stopped = _cr(first + 5, [_J("queued", 0, 600, labels=("busy",), conclusion="cancelled"),
+                                  _J("started", 0, 90, labels=("active",), conclusion="cancelled")], conclusion="cancelled")
+        stopped["jobs"][0]["runner_name"] = None
+        return ok + [stopped]
+    before, after = cost_window(41), cost_window(51)
+    cancelled = before[-1]
+    queued = cancelled["jobs"][0]
+    got = json.loads(_split(t, [cancelled], "--json").stdout or "{}")
+    if (got.get("cancelled_runs") != 1 or got.get("runner_minutes", {}).get("cancelled") != 2
+            or got.get("runner_seconds_by_label") != {"active": 90}):
+        bad.append("split: a cancellation in the queue was billed, or one on a runner was lost")
+    v, _ = _cmp(t, before, after)
+    if v.get("runner_minutes_median_before") != 2 or v.get("runner_minutes_exact_median_before") != 1.5:
+        bad.append("compare: queue-only time changed the median runner cost")
+    # An older record without the field, or a step that actually started, isn't evidence of queue-only time.
+    del queued["runner_name"]
+    if mm.run_minutes(cancelled) != 12:
+        bad.append("run_minutes: a missing runner field was taken for an unassigned runner")
+    queued.update(runner_name="", steps=[{"started_at": queued["started_at"], "conclusion": "success"}])
+    if mm.run_minutes(cancelled) != 12:
+        bad.append("run_minutes: a step that ran without a recorded runner name wasn't counted")
+
+
+with tempfile.TemporaryDirectory() as t:
     # #7: a.yml and b.yml are both named CI; b fails. With a passing Lint, the commit didn't pass.
     rows = []
     for k, (path, name, ok) in enumerate((("a.yml", "CI", True), ("b.yml", "CI", False), ("lint.yml", "Lint", True))):
