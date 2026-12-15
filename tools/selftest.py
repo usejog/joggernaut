@@ -4206,6 +4206,53 @@ finally:
     os.chdir(_here)
     shutil.rmtree(_t)
 
+# GitHub data is UTF-8 whatever the locale says: saved answers and failed.txt are read,
+# non-ASCII names are printed, and check.py reads the repository's UTF-8 files.
+ascii_env = dict(os.environ, LC_ALL="C", LANG="C", PYTHONCOERCECLOCALE="0", PYTHONUTF8="0")
+ascii_env.pop("PYTHONIOENCODING", None)
+import copy  # noqa: E402
+with tempfile.TemporaryDirectory() as t:
+    saved = os.path.join(t, "saved")
+    os.makedirs(saved)
+    recs = [json.loads(l) for l in open(E + "/ci-diagnose/repo/ci-history/runs.jsonl") if l.strip()][:1]
+    raw, jobs = _raw(copy.deepcopy(recs[0]))
+    raw["name"] = "CI café"
+    jobs[0]["name"] = "test é"
+    with open(os.path.join(saved, "runs.json"), "w", encoding="utf-8") as f:
+        json.dump({"total_count": 1, "workflow_runs": [raw]}, f, ensure_ascii=False)
+    with open(os.path.join(saved, "jobs-%d.json" % raw["id"]), "w", encoding="utf-8") as f:
+        json.dump({"total_count": len(jobs), "jobs": jobs}, f, ensure_ascii=False)
+    r = subprocess.run([sys.executable, M, "split", "--runs-dir", saved], capture_output=True,
+                       text=True, encoding="utf-8", env=ascii_env)
+    if r.returncode != 0 or "café" not in r.stdout or "test é" not in r.stdout:
+        bad.append("utf8: saved answers weren't read or printed under a C locale\n%s%s"
+                   % (r.stdout[-300:], r.stderr[-300:]))
+    row = _run(1, [_job("test", 0, 1, 30)], 0, name="CI café")
+    with open(os.path.join(t, "runs.jsonl"), "w", encoding="ascii") as f:
+        f.write(json.dumps(row) + "\n")
+    r = subprocess.run([sys.executable, M, "split", "--in", os.path.join(t, "runs.jsonl")],
+                       capture_output=True, text=True, encoding="utf-8", env=ascii_env)
+    if r.returncode != 0 or "café" not in r.stdout:
+        bad.append("utf8: split printed a non-ASCII name badly under a C locale\n%s%s"
+                   % (r.stdout[-300:], r.stderr[-300:]))
+    failed = _run(2, [_job("test", 0, 1, 30, conclusion="failure")], 100, name="CI café")
+    failed.update(id=90001, conclusion="failure", event="push", head_branch="main")
+    with open(os.path.join(t, "one.jsonl"), "w", encoding="ascii") as f:
+        f.write(json.dumps(failed) + "\n")
+    os.makedirs(os.path.join(t, "reports", "90001"))
+    with open(os.path.join(t, "reports", "90001", "failed.txt"), "w", encoding="utf-8") as f:
+        f.write("tést\n")
+    r = subprocess.run([sys.executable, M, "flaky", "--in", os.path.join(t, "one.jsonl"),
+                        "--reports", os.path.join(t, "reports")],
+                       capture_output=True, text=True, encoding="utf-8", env=ascii_env)
+    if r.returncode != 0 or "tést" not in r.stdout:
+        bad.append("utf8: failed.txt or its name wasn't read or printed under a C locale\n%s%s"
+                   % (r.stdout[-300:], r.stderr[-300:]))
+    r = subprocess.run([sys.executable, "tools/check.py"], cwd=ROOT, capture_output=True,
+                       text=True, encoding="utf-8", env=ascii_env)
+    if r.returncode != 0:
+        bad.append("utf8: check.py failed under a C locale\n%s%s" % (r.stdout[-300:], r.stderr[-300:]))
+
 # ci-guard's pre-push template, in scratch git repositories under each shell present
 import selftest_hook  # noqa: E402
 selftest_hook.selftest(bad)

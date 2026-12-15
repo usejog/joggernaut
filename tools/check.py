@@ -21,6 +21,11 @@ def err(msg):
     errors.append(msg)
 
 
+def read_text(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
 def frontmatter(text):
     if not text.startswith("---\n"):
         return None, text
@@ -57,8 +62,8 @@ def check_skills():
     skills = sorted(glob.glob("skills/*/SKILL.md"))
     if not skills:
         err("no skills found")
-    measure = open("skills/ci-measure/scripts/measure.py").read()
-    rules = rules_block("snippets/AGENTS.md", open("snippets/AGENTS.md").read())
+    measure = read_text("skills/ci-measure/scripts/measure.py")
+    rules = rules_block("snippets/AGENTS.md", read_text("snippets/AGENTS.md"))
 
     def check_rules(path, text):
         block = rules_block(path, text)
@@ -68,10 +73,10 @@ def check_skills():
     if not os.path.isfile("AGENTS.md"):
         err("AGENTS.md: missing file")
     else:
-        check_rules("AGENTS.md", open("AGENTS.md").read())
+        check_rules("AGENTS.md", read_text("AGENTS.md"))
     for path in skills:
         d = os.path.basename(os.path.dirname(path))
-        text = open(path).read()
+        text = read_text(path)
         fm, body = frontmatter(text)
         if fm is None:
             err("%s: missing or malformed frontmatter" % path)
@@ -98,7 +103,7 @@ def check_skills():
         if "measure.py" in body:
             if not os.path.exists(mp):
                 err("%s: mentions measure.py but has no scripts/measure.py" % path)
-            elif open(mp).read() != measure:
+            elif read_text(mp) != measure:
                 err("%s differs from skills/ci-measure/scripts/measure.py" % mp)
         ev = os.path.join(os.path.dirname(path), "references", "evidence.md")
         if not os.path.exists(ev):
@@ -106,21 +111,21 @@ def check_skills():
         for ref in re.findall(r"`(references/[\w.-]+|scripts/[\w.-]+)`", body):
             if not os.path.exists(os.path.join(os.path.dirname(path), ref)):
                 err("%s: refers to missing %s" % (path, ref))
-    guide = open("skills/ci-measure/references/measuring.md").read()
+    guide = read_text("skills/ci-measure/references/measuring.md")
     for g in glob.glob("skills/*/references/measuring.md"):
-        if open(g).read() != guide:
+        if read_text(g) != guide:
             err("%s differs from skills/ci-measure/references/measuring.md" % g)
     for d in glob.glob("skills/*/"):
         if not os.path.exists(d + "references/measuring.md"):
             err("%s has no references/measuring.md" % d)
     snippet = "skills/ci-guard/references/agents-snippet.md"
-    if open(snippet).read() != open("snippets/AGENTS.md").read():
+    if read_text(snippet) != read_text("snippets/AGENTS.md"):
         err("%s differs from snippets/AGENTS.md" % snippet)
 
 
 def check_evidence():
     for path in glob.glob("skills/*/references/evidence.md"):
-        for line in open(path):
+        for line in read_text(path).splitlines():
             if not line.startswith("| [") :
                 continue
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -171,12 +176,18 @@ def check_manifests():
     import json
     for p in (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "gemini-extension.json"):
         try:
-            json.load(open(p))
+            json.loads(read_text(p))
         except Exception as e:  # noqa: BLE001
             err("%s: %s" % (p, e))
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (AttributeError, ValueError):
+                pass
     check_skills()
     check_evidence()
     check_manifests()

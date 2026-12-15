@@ -4,10 +4,10 @@ set -eu
 cd "$(dirname "$0")/.."
 python3 - <<'PY'
 import glob, re, shutil
-rules = re.search(r"<!-- rules:start -->.*?<!-- rules:end -->", open("snippets/AGENTS.md").read(), re.S).group(0)
+rules = re.search(r"<!-- rules:start -->.*?<!-- rules:end -->", open("snippets/AGENTS.md", encoding="utf-8").read(), re.S).group(0)
 for p in glob.glob("skills/*/SKILL.md") + ["AGENTS.md"]:
-    s = open(p).read()
-    open(p, "w").write(re.sub(r"<!-- rules:start -->.*?<!-- rules:end -->", lambda m: rules, s, flags=re.S))
+    s = open(p, encoding="utf-8").read()
+    open(p, "w", encoding="utf-8").write(re.sub(r"<!-- rules:start -->.*?<!-- rules:end -->", lambda m: rules, s, flags=re.S))
 for d in glob.glob("skills/*/scripts"):
     if d != "skills/ci-measure/scripts":
         shutil.copy("skills/ci-measure/scripts/measure.py", d + "/measure.py")

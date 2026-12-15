@@ -335,7 +335,7 @@ def read_runs(path, saved_ok=True, need_jobs=True):
     if not os.path.isfile(path):
         die("no file or folder %s" % path)
     runs = []
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             line = line.strip()
             if line:
@@ -382,7 +382,7 @@ def runs_from_dir(path, need_jobs=True):
     runs, jobs, job_total, notes = {}, {}, {}, []
     for f in files:
         try:
-            with open(f) as fh:
+            with open(f, encoding="utf-8") as fh:
                 values = json_values(fh.read())
         except ValueError:
             die("%s isn't JSON; save each answer as gh api prints it" % f)
@@ -497,9 +497,9 @@ def prepare_out(path):
             excl = None
     if excl:
         os.makedirs(os.path.dirname(excl) or ".", exist_ok=True)
-        lines = open(excl).read().splitlines() if os.path.exists(excl) else []
+        lines = open(excl, encoding="utf-8").read().splitlines() if os.path.exists(excl) else []
         if ".joggernaut/" not in lines:
-            with open(excl, "a") as f:
+            with open(excl, "a", encoding="utf-8") as f:
                 f.write("\n.joggernaut/\n")
 
 
@@ -573,7 +573,7 @@ def cmd_fetch(a):
         die("%d runs need up to %d requests; %d left" % (len(runs), 2 * len(runs) + 10, left))
     prepare_out(a.out)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(a.out) or ".", prefix=".measure-", suffix=".partial")
-    out = os.fdopen(fd, "w")
+    out = os.fdopen(fd, "w", encoding="utf-8")
     try:
         # A window read whole is a side a comparison counts failures over: a run left out could
         # be a failure the check never sees, so the first one stops it. Elsewhere a few may be
@@ -1552,7 +1552,10 @@ def on_base(r, base):
 
 
 def load_cache_state(a):
-    return json.load(open(a.cache_state)) if a.cache_state else {}
+    if not a.cache_state:
+        return {}
+    with open(a.cache_state, encoding="utf-8") as f:
+        return json.load(f)
 
 
 def outside_cohort(r, a, cache):
@@ -2699,7 +2702,7 @@ def failed_tests(folder, workflow, identities, short=False):
             if f == "failed.txt":
                 # Named by the artifact folder it sits in (a matrix leg's), as JUnit tests are.
                 found = True
-                with open(path) as fh:
+                with open(path, encoding="utf-8") as fh:
                     names = {"::".join(x for x in (leg(path), l.strip()) if x) for l in fh if l.strip()}
                 failed.update(names)
                 txt.update(names)
@@ -3082,6 +3085,13 @@ def cmd_flakebound(a):
 # ---------------------------------------------------------------- main
 
 def main(argv=None):
+    # GitHub names and messages are UTF-8; print them as UTF-8 even when the locale isn't.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (AttributeError, ValueError):
+                pass
     p = argparse.ArgumentParser(prog="measure.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd")
 
