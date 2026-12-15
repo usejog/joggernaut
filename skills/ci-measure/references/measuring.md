@@ -32,7 +32,12 @@ MEASURE split --runs-dir .joggernaut/saved
 
 Files are told apart by what they hold, so names don't matter. A run with
 no jobs saved, fewer jobs than its pages' count, or only its latest
-attempt's jobs is left out and named; more than one in 20 stops it. This is
+attempt's jobs is left out and named; more than one in 20 stops it. A run
+that waited for a maintainer's approval (a fork's pull request) starts as
+attempt 2, and its first attempt made no jobs, so it reads the same as a
+rerun saved without `filter=all`: save that attempt's own answer beside the
+rest (`gh api --method GET repos/OWNER/NAME/actions/runs/RUN_ID/attempts/1 >
+.joggernaut/saved/attempt-RUN_ID-1.json`), and the run is read. This is
 for describing runs. `compare` refuses a folder: a saved listing can't show
 the query that filled it (a listing of successes alone is complete by its
 own count, with every failure missing), so a verdict reads only files

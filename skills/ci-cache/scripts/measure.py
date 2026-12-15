@@ -367,10 +367,17 @@ def json_values(text):
         out.append(v)
 
 
+# What an attempt that made no jobs came to: one waiting for a maintainer's approval never
+# started, and one that failed at startup stopped before its first job.
+NO_JOBS = ("action_required", "startup_failure")
+
+
 def runs_from_dir(path, need_jobs=True):
     """Runs from a folder of GitHub's own answers, saved by the agent with GET calls:
-    run listings (`actions/runs`, objects with "workflow_runs") and jobs pages
-    (`actions/runs/ID/jobs?filter=all`, objects with "jobs", each job naming its run).
+    run listings (`actions/runs`, objects with "workflow_runs"), jobs pages
+    (`actions/runs/ID/jobs?filter=all`, objects with "jobs", each job naming its run) and,
+    for a run whose earlier attempts made no jobs, each such attempt's own answer
+    (`actions/runs/ID/attempts/N`, a run with its "run_attempt").
     Files are told apart by what they hold, not by name. For description only (split,
     flaky): a run that can't be read whole is left out and named, as fetch does; more than
     one in 20 stops it. No process is started."""
@@ -379,7 +386,7 @@ def runs_from_dir(path, need_jobs=True):
     files = sorted(os.path.join(root, f) for root, _, fs in os.walk(path) for f in fs if f.endswith(".json"))
     if not files:
         die("no .json files in %s; save GitHub's answers there as references/measuring.md says" % path)
-    runs, jobs, job_total, notes = {}, {}, {}, []
+    runs, jobs, job_total, notes, earlier = {}, {}, {}, [], {}
     for f in files:
         try:
             with open(f) as fh:
@@ -408,6 +415,8 @@ def runs_from_dir(path, need_jobs=True):
                         die("%s: a job without run_id or id; save each answer as gh api prints it" % f)
                     jobs.setdefault(j["run_id"], {})[j["id"]] = j
                     job_total[j["run_id"]] = max(job_total.get(j["run_id"], 0), v.get("total_count") or 0)
+            elif isinstance(v, dict) and "conclusion" in v and all(isinstance(v.get(k), int) for k in ("id", "run_attempt")):
+                earlier.setdefault(v["id"], {})[v["run_attempt"]] = v["conclusion"]  # one attempt's own answer
             else:
                 die("%s holds something other than a run listing or a jobs page" % f)
         if total is not None and len(listed) < total:
@@ -432,8 +441,14 @@ def runs_from_dir(path, need_jobs=True):
         elif js and max(attempts) != att and not (r.get("conclusion") == "startup_failure" and max(attempts) < att):
             # The listing and the jobs were saved at different times (a rerun in between).
             why = "its jobs are of attempt %d but the listing says attempt %d; save both again" % (max(attempts), att)
-        elif att > 1 and js and attempts == {att}:
-            why = "only attempt %d's jobs saved; save them with filter=all" % att
+        elif att > 1 and js and attempts == {att} and any(
+                earlier.get(r["id"], {}).get(n) not in NO_JOBS for n in range(1, att)):
+            # Saved without filter=all, or the earlier attempts made no jobs: a run that waited
+            # for a maintainer's approval (a fork's pull request) starts as attempt 2. Only each
+            # earlier attempt's own answer tells the two apart.
+            why = ("only attempt %d's jobs saved; save them with filter=all, or, if its earlier attempts made none"
+                   " (a run that waited for approval starts as attempt 2), save each one's own answer too"
+                   " (actions/runs/%d/attempts/N)" % (att, r["id"]))
         if why:
             left_out.append("run %d (%s): %s" % (r["id"], r.get("conclusion") or r.get("status"), why))
             continue

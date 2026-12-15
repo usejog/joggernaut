@@ -1559,6 +1559,25 @@ with tempfile.TemporaryDirectory() as t:
             or got.get("ended_runs") != 2 or got.get("passed_runs") != 1):
         bad.append("split --runs-dir: a latest-attempt-only rerun should be named, a startup failure kept\n"
                    + r.stdout[:300] + r.stderr)
+    # A run that waited for a maintainer's approval starts as attempt 2: its first attempt made
+    # no jobs, so a page saved with filter=all holds attempt 2's alone. With each earlier
+    # attempt's own answer saved and showing it made none, the run is read; an attempt that
+    # ran, or one not saved, leaves it named.
+    for k, (att, saved, read) in enumerate(((2, {1: "failure"}, False), (2, {1: "action_required"}, True),
+                                            (3, {1: "action_required"}, False),
+                                            (3, {1: "action_required", 2: "startup_failure"}, True))):
+        one = copy.deepcopy(recs[0])
+        one["run_attempt"] = att
+        for j in one["jobs"]:
+            j["run_attempt"] = att
+        _save_dir(t + "/approved-%d" % k, [one])
+        for n, conclusion in saved.items():
+            open(t + "/approved-%d/attempt-%d.json" % (k, n), "w").write(
+                json.dumps(dict(_raw(one)[0], run_attempt=n, conclusion=conclusion)))
+        r = run([M, "split", "--runs-dir", t + "/approved-%d" % k, "--json"])
+        if (r.returncode == 0) != read or ("only attempt %d's jobs saved" % att in r.stderr) == read:
+            bad.append("split --runs-dir: a run on attempt %d, its earlier attempts saved as %r, should be %s\n%s"
+                       % (att, saved, "read" if read else "left out and named", r.stderr))
 src_text = open(M).read()
 for phrase in ("auth login", "auth token", "auth status"):
     if phrase in src_text:
