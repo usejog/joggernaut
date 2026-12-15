@@ -1321,11 +1321,22 @@ def cmd_split(a):
             # A job is its name and runner labels, so same-name legs on other runners stay apart.
             by_name.setdefault((j.get("name"), tuple(sorted(j.get("labels") or []))), []).append(j)
         for (name, labs), js in by_name.items():
+            # A rerun of failed jobs lists jobs that passed before under the newer attempt too,
+            # with their old start and end: the same execution listed again, not a pass on the
+            # rerun. Drop a later copy with the same times and result before looking for flakes.
+            first, kept = {}, []
+            for j in js:
+                att = j.get("run_attempt", 1)
+                sig = (j.get("started_at"), j.get("completed_at"), j.get("conclusion"))
+                if sig[0] is not None and first.get(sig, att) < att:
+                    continue
+                first.setdefault(sig, att)
+                kept.append(j)
             # Only a pass in a later attempt than a failure counts: two same-name jobs in
             # one attempt (a failed and a passing leg) are not a rerun.
-            failed = [j.get("run_attempt", 1) for j in js if j.get("conclusion") in ("failure", "timed_out")]
+            failed = [j.get("run_attempt", 1) for j in kept if j.get("conclusion") in ("failure", "timed_out")]
             if failed and any(j.get("conclusion") == "success" and j.get("run_attempt", 1) > min(failed)
-                              for j in js):
+                              for j in kept):
                 k = (r.get("path") or r.get("name") or "", r.get("name") or "", name or "", labs)
                 flakes[k] = flakes.get(k, 0) + 1
     shown = {}

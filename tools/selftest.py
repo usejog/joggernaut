@@ -1084,6 +1084,25 @@ fl = json.loads(run([M, "split", "--in", legs_file, "--json"]).stdout or "{}").g
 if sorted(n for _, n in fl) != [1, 1] or not any("ubuntu-latest" in k for k, _ in fl) \
         or not any("windows-latest" in k for k, _ in fl):
     bad.append("split: same-name flaky jobs on two runners: %r" % fl)
+# A passed leg listed again under attempt 2 with its old times isn't a pass on the rerun:
+# the failed leg on the same name and labels still failed in both attempts.
+def _ts(s):
+    return "2026-10-01T%02d:%02d:%02dZ" % (s // 3600, s % 3600 // 60, s % 60)
+reused = dict(mix[0], id=3, run_attempt=2, conclusion="failure", run_started_at=_ts(150))
+reused["jobs"] = [
+    dict(mix[0]["jobs"][0], id=101, name="test", labels=["ubuntu-latest"], run_attempt=1,
+         created_at=_ts(0), started_at=_ts(1), completed_at=_ts(100), conclusion="failure"),
+    dict(mix[0]["jobs"][0], id=102, name="test", labels=["ubuntu-latest"], run_attempt=1,
+         created_at=_ts(0), started_at=_ts(1), completed_at=_ts(100), conclusion="success"),
+    dict(mix[0]["jobs"][0], id=103, name="test", labels=["ubuntu-latest"], run_attempt=2,
+         created_at=_ts(100), started_at=_ts(1), completed_at=_ts(100), conclusion="success"),
+    dict(mix[0]["jobs"][0], id=104, name="test", labels=["ubuntu-latest"], run_attempt=2,
+         created_at=_ts(150), started_at=_ts(151), completed_at=_ts(200), conclusion="failure")]
+reused_file = tempfile.mktemp(suffix=".jsonl")
+open(reused_file, "w").write(json.dumps(reused) + "\n")
+fl = json.loads(run([M, "split", "--in", reused_file, "--json"]).stdout or "{}").get("rerun_flakes") or []
+if fl:
+    bad.append("split: a reused passing leg counted as a rerun flake: %r" % fl)
 
 for before, after, what in (
         ('<testsuite name="s"><testcase classname="k" name="y"/><testcase classname="k" name="x"><error type="ZeroDivisionError"/></testcase></testsuite>',
