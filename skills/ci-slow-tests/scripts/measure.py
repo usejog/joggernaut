@@ -2967,15 +2967,27 @@ CACHE_OUTCOMES = [
 # A key ends at a comma or the line's end (actions/cache refuses commas in keys); it may hold spaces.
 KEY = re.compile(r"(?:input keys|key):?\s+([^,]+?)\s*(?:,|$)", re.I)
 SCCACHE = re.compile(r"^\s*(cache hits|cache misses|compile requests)\s+(\d+)\s*$", re.I)
+# From 2.97.0, gh prints no answer that holds a terminal escape sequence unless it is told to,
+# and a job's log holds them: the runner colours each `run:` command it echoes. Only fixed
+# labels and counters are printed here, never log text, so the log is asked for as it is. A
+# gh from before the flag refuses it by name, and is asked again without it.
+RAW_OUTPUT = "--allow-escape-sequences"
 
 
 def cmd_cachelog(a):
-    cmd = ["gh", "api", "--method", "GET", "repos/%s/actions/jobs/%s/logs" % (a.repo, a.job)]
+    cmd = ["gh", "api", RAW_OUTPUT, "--method", "GET", "repos/%s/actions/jobs/%s/logs" % (a.repo, a.job)]
+    what = "the log of job %s" % a.job
     proc()
     try:
-        out = gh_text(cmd, "the log of job %s" % a.job)
-    except subprocess.CalledProcessError:
-        die("could not read the log of job %s" % a.job)
+        try:
+            out = gh_text(cmd, what)
+        except subprocess.CalledProcessError as e:
+            if "unknown flag: " + RAW_OUTPUT not in (e.stderr or ""):
+                raise
+            out = gh_text([x for x in cmd if x != RAW_OUTPUT], what)
+    except subprocess.CalledProcessError as e:
+        first = (e.stderr or "").strip().splitlines()[:1]
+        die("could not read %s: %s" % (what, first[0] if first else e.returncode))
     except Unread as e:
         die(str(e))
     # Print only fixed outcome labels and counters, never log text.

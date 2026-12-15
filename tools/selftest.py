@@ -1055,6 +1055,39 @@ tag = " key#" + hashlib.sha1(uv_key.lower().encode()).hexdigest()[:8]
 if so.getvalue().splitlines() != ["restore: miss" + tag, "restore: hit" + tag, "restore: hit" + tag] \
         or "setup-uv-1" in so.getvalue():
     bad.append("cachelog: setup-uv's restore lines misread\n" + so.getvalue())
+# cachelog, against a fake gh: from 2.97.0 gh prints no answer that holds a terminal escape
+# sequence unless told to, and the runner colours each `run:` command a log echoes; an older gh
+# doesn't know the flag. Either way the labels are printed, and never the log's own text.
+FAKE_GH_LOG = r'''#!/usr/bin/env python3
+import os, sys
+flag, log = "--allow-escape-sequences", open(os.environ["FAKE_LOG"]).read()
+if os.environ["FAKE_GH"] == "old" and flag in sys.argv:
+    sys.exit("unknown flag: %s\n\nUsage:  gh api <endpoint> [flags]" % flag)
+if os.environ["FAKE_GH"] == "gone":
+    sys.exit("gh: Not Found (HTTP 404)")
+if os.environ["FAKE_GH"] == "new" and flag not in sys.argv and "\x1b" in log:
+    sys.exit("the response contains terminal escape sequences; pass %s to output it anyway" % flag)
+sys.stdout.write(log)
+'''
+with tempfile.TemporaryDirectory() as t:
+    os.makedirs(t + "/bin")
+    open(t + "/bin/gh", "w").write(FAKE_GH_LOG)
+    os.chmod(t + "/bin/gh", 0o755)
+    open(t + "/log", "w").write("".join("2026-11-01T09:00:0%d.0000000Z %s\n" % (i, line) for i, line in enumerate((
+        "##[group]Run actions/cache@v4", "with:", "  path: ~/.pnpm-store", "  key: pnpm-Linux-9b2d",
+        "Cache not found for input keys: pnpm-Linux-9b2d, pnpm-Linux-", "##[group]Run pnpm install --frozen-lockfile",
+        "\x1b[36;1mpnpm install --frozen-lockfile\x1b[0m", "Cache saved with key: pnpm-Linux-9b2d"))))
+    tag = " key#" + hashlib.sha1(b"pnpm-linux-9b2d").hexdigest()[:8]
+    for gh in ("new", "old", "gone"):
+        r = subprocess.run([sys.executable, M, "cachelog", "--repo", "o/r", "--job", "7"], capture_output=True, text=True,
+                           env=dict(os.environ, PATH=t + "/bin" + os.pathsep + os.environ["PATH"], FAKE_GH=gh, FAKE_LOG=t + "/log"))
+        if gh == "gone":
+            if r.returncode != 2 or "HTTP 404" not in r.stderr:
+                bad.append("cachelog: a log gh can't read should stop, saying why\n" + r.stdout + r.stderr)
+        elif r.returncode != 0 or r.stdout.split("\n") != ["requested" + tag, "restore: miss" + tag, "save: saved" + tag, ""]:
+            bad.append("cachelog: a log with an escape sequence wasn't read through a %s gh\n%s%s" % (gh, r.stdout, r.stderr))
+        if "\x1b" in r.stdout or "pnpm" in r.stdout:
+            bad.append("cachelog: the log's own text was printed (%s gh)\n%s" % (gh, r.stdout))
 # Pushes a day count pull_request commits only; flakes keep workflow and job apart
 mix = [json.loads(l) for l in open(E + "/ci-diagnose/repo/ci-history/runs.jsonl") if l.strip()]
 base = len({(tuple(x.get("pull_requests") or []), x.get("head_sha")) for x in mix if x.get("event") == "pull_request"})
