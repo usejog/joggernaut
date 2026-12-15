@@ -115,14 +115,23 @@ in `references/measuring.md`.
       a key that ends in a new run id (or commit) has no exact match yet,
       so the run saves a fresh copy (unless the job fails or can't write),
       and a `restore-keys` prefix restores the newest one; CloudX fixed its
-      cache with the run id, RemitAid with the commit SHA. Such caches grow:
+      cache with the run id, RemitAid with the commit SHA. Put the job name
+      in that prefix too. A prefix several jobs share is the race in 3 below,
+      even when the full keys differ by run id or commit. Such caches grow:
       CloudX had to prune its Go cache, and storage above the included 10 GB
       is billed, so raising the cap is the person's call; where the cap is already raised, a change that saves more caches can raise the bill with no setting changed, so check the cap and usage first and ask.
-   3. **Parallel jobs share one key** (the same key, scope and cached paths). The first job to save the key wins,
+   3. **Parallel jobs share one key or one restore prefix** (the same key, scope and cached paths). The first job to save the key wins,
       because a saved cache can't be changed (GitHub docs), and it may hold
       only what that job built (setup-go's own docs warn of this race for
-      parallel builds; CloudX and RemitAid both hit it). Fix: one key per job, for example a job-name
-      prefix.
+      parallel builds; CloudX and RemitAid both hit it). The same failure is
+      a shared `restore-keys` prefix, same scope and cached paths: the full
+      keys can differ by run id, each job can save its own, and a miss
+      restores the newest cache whose key starts with that prefix (GitHub
+      docs). `cachelog` hashes the full key each line names, so those run
+      ids look like different keys; read the prefix in the workflow. Fix:
+      one key and one prefix per job, a matrix leg included, for example a
+      job-name prefix. A prefix matches every saved key that starts with it,
+      so one job's prefix must not start another's.
    4. **The cache cap evicts entries.** A repository's caches share one cap
       (10 GB unless raised; storage used above the included amount is billed), and past it GitHub deletes
       the least recently used first; anything unused for 7 days (the
