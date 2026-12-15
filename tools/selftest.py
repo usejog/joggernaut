@@ -687,6 +687,15 @@ with tempfile.TemporaryDirectory() as t:
     got = [json.loads(l)["pull_request_bases"] for l in open(out)] if os.path.exists(out) else []
     if r.returncode != 0 or not got or got[0] != ["main"] or got[1] != []:
         bad.append("fetch: a closed pull request's branch wasn't found, or a fork's was: %r\n%s" % (got[:2], r.stderr))
+    # Repository names are case-insensitive: --repo O/R still finds the run's same-repo
+    # closed pull request when GitHub spells the head repository o/r.
+    out = t + "/out/shut-case.jsonl"
+    r = subprocess.run([sys.executable, M, "fetch", "--repo", "O/R", "--workflow", "ci.yml", "--out", out] + list(window),
+                       cwd=t, env=dict(env, FAKE_RUNS=t + "/shut.json", FAKE_PULLS=json.dumps(pulls)),
+                       capture_output=True, text=True)
+    got = [json.loads(l)["pull_request_bases"] for l in open(out)] if os.path.exists(out) else []
+    if r.returncode != 0 or got[:1] != [["main"]]:
+        bad.append("fetch: a repo name in another case lost a closed pull request's base: %r\n%s" % (got[:2], r.stderr))
     # #37: two pull requests reused one branch (the first closed, the second open): each run
     # finds the one open when it was created; the bases stay every base the branch used; a
     # pulls listing with no closed_at field finds none.

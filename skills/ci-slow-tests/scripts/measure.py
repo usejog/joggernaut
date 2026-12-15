@@ -606,9 +606,9 @@ def pr_bases(a, r):
     listed = r.get("pull_requests") or []
     head_repo = (r.get("head_repository") or {}).get("full_name")
     if (listed or not (r.get("event") or "").startswith("pull_request") or not r.get("head_branch")
-            or head_repo != a.repo):
+            or not head_repo or head_repo.lower() != a.repo.lower()):
         return [(p.get("base") or {}).get("ref") for p in listed], []
-    owner = a.repo.split("/")[0]
+    owner = head_repo.split("/")[0]
     prs = gh_get("repos/%s/pulls?state=all&per_page=100&head=%s" % (
         a.repo, quote("%s:%s" % (owner, r["head_branch"]), safe="")), missing=True, keep_going=True) or []
     made = ts(r.get("created_at"))
