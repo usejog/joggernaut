@@ -1578,6 +1578,21 @@ _sj["completed_at"] = _at(_t)
 got = mm.job_split(_sj, "install")
 if (got["setup"], got["running"], got["cleanup"]) != (30, 30, 6):
     bad.append("job_split: Set up job, Post and Complete job must keep their buckets under a pattern: %r" % got)
+# A repository step named "Post results" is work when no earlier step it follows, as
+# own_seconds already reads it; an action's own post step is still cleanup.
+_t = 0
+_sj = {"started_at": _at(0), "created_at": _at(0), "steps": []}
+for n, d in (("Set up job", 2), ("Post results", 40), ("Test", 20),
+             ("Run actions/checkout@v4", 3), ("Post Run actions/checkout@v4", 4), ("Complete job", 1)):
+    _sj["steps"].append({"name": n, "started_at": _at(_t), "completed_at": _at(_t + d)})
+    _t += d
+_sj["completed_at"] = _at(_t)
+got = mm.job_split(_sj)
+if (got["setup"], got["running"], got["cleanup"]) != (5, 60, 5):
+    bad.append("job_split: a repository Post step must be work, an action's post step cleanup: %r" % got)
+buckets = {name: b for (name, _), b, _ in mm.step_times(_sj)}
+if buckets.get("Post results") != "running" or buckets.get("Post Run actions/checkout@v4") != "cleanup":
+    bad.append("step_times: Post step buckets wrong: %r" % buckets)
 
 
 # Reusable workflows with gates: a caller job "checks" calls Static, Test and a trailing

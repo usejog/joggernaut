@@ -715,10 +715,16 @@ RUNNER_SETUP = ("set up job", "initialize containers")
 RUNNER_CLEANUP = ("complete job", "stop containers")
 
 
-def bucket(step_name, pattern=None):
+def is_runner_post(name, earlier):
+    """An action's own post step is "Post " followed by a step seen earlier; a repository
+    step whose name only starts with "Post" ("Post results") is work."""
+    return name.startswith("post ") and name[5:] in earlier
+
+
+def bucket(step_name, pattern=None, earlier=()):
     """setup, running or cleanup, by step name (lower case for --setup-pattern)."""
     n = (step_name or "").lower()
-    if n.startswith("post ") or n in RUNNER_CLEANUP:
+    if is_runner_post(n, earlier) or n in RUNNER_CLEANUP:
         return "cleanup"
     if n in RUNNER_SETUP:
         return "setup"
@@ -734,13 +740,16 @@ def job_split(job, pattern=None):
     # steps), so each stretch of the job's clock goes to one bucket, running before setup
     # before cleanup, and the parts never add up to more than the job took.
     spans = []
+    earlier = set()
     j0, j1 = ts(job.get("started_at")), ts(job.get("completed_at"))
     for s in job.get("steps", []):
+        n = (s.get("name") or "").lower()
         a, b = ts(s.get("started_at")), ts(s.get("completed_at"))
         if a is not None and b is not None:
             a, b = clip(a, b, j0, j1)  # a step's stamps can run past its job's
         if a is not None and b is not None and b > a:
-            spans.append((a, b, bucket(s.get("name"), pattern)))
+            spans.append((a, b, bucket(s.get("name"), pattern, earlier)))
+        earlier.add(n)
     got = {"running": 0.0, "setup": 0.0, "cleanup": 0.0}
     cuts = sorted({t for a, b, _ in spans for t in (a, b)})
     for lo, hi in zip(cuts, cuts[1:]):
@@ -870,9 +879,7 @@ def own_seconds(job):
     total, earlier = 0.0, set()
     for st in job.get("steps") or []:
         n = (st.get("name") or "").lower()
-        # An action's own post step is named "Post " and the step it follows; a step of the
-        # repository's that only starts with "Post" ("Post results") is work.
-        runner_post = n.startswith("post ") and n[5:] in earlier
+        runner_post = is_runner_post(n, earlier)
         earlier.add(n)
         if n in RUNNER_SETUP or n in RUNNER_CLEANUP or runner_post or st.get("conclusion") == "skipped":
             continue
@@ -886,17 +893,18 @@ def own_seconds(job):
 def step_times(job, pattern=None):
     """((name, occurrence), bucket, seconds) for each timed step: a repeated name is told
     apart by its occurrence, never by a made-up name another step could have."""
-    seen, out = {}, []
+    seen, out, earlier = {}, [], set()
     j0, j1 = ts(job.get("started_at")), ts(job.get("completed_at"))
     for st in job.get("steps") or []:
         n = st.get("name") or ""
         seen[n] = seen.get(n, 0) + 1  # counted even untimed, so a later step keeps its number
+        bkt = bucket(n, pattern, earlier)
         a, b = ts(st.get("started_at")), ts(st.get("completed_at"))
-        if a is None or b is None:
-            continue
-        a, b = clip(a, b, j0, j1)  # as the buckets read it: a step's stamps can run past its job's
-        d = max(0.0, b - a)
-        out.append(((n, seen[n]), bucket(n, pattern), d))
+        if a is not None and b is not None:
+            a, b = clip(a, b, j0, j1)  # as the buckets read it: a step's stamps can run past its job's
+            d = max(0.0, b - a)
+            out.append(((n, seen[n]), bkt, d))
+        earlier.add(n.lower())
     return out
 
 
