@@ -452,15 +452,21 @@ def runs_from_dir(path, need_jobs=True):
 def prepare_out(path):
     """Create the output folder; keep .joggernaut/ out of the repository's commits."""
     proc()
+    # Git is asked in the folder the file goes to (the nearest that exists), not where this
+    # runs: from outside a repository its tracked files would pass unasked, and a file outside
+    # this repository isn't this one's to answer for.
+    full = os.path.abspath(path)
+    at = os.path.dirname(full)
+    while not os.path.isdir(at) and os.path.dirname(at) != at:
+        at = os.path.dirname(at)
+    git = lambda *args, **kw: subprocess.run(("git", "-C", at) + args, capture_output=True, **kw)
     try:
-        inside = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"],
-                                capture_output=True).returncode == 0
-        rc = subprocess.run(["git", "ls-files", "--error-unmatch", path],
-                            capture_output=True).returncode if inside else 1
+        inside = git("rev-parse", "--is-inside-work-tree").returncode == 0
+        rc = git("ls-files", "--error-unmatch", "--", os.path.relpath(full, at)).returncode if inside else 1
     except OSError:
         inside, rc = False, 1
     if not inside:
-        here = os.path.abspath(".")
+        here = at
         while True:
             # A .jj folder is a Jujutsu workspace whose tracked files git can't see.
             if os.path.exists(os.path.join(here, ".git")) or os.path.exists(os.path.join(here, ".jj")):
@@ -491,11 +497,11 @@ def prepare_out(path):
     excl = None
     if ".joggernaut" in parts:
         try:
-            excl = subprocess.run(["git", "rev-parse", "--git-path", "info/exclude"], check=True,
-                                  capture_output=True, text=True).stdout.strip()
+            excl = git("rev-parse", "--git-path", "info/exclude", check=True, text=True).stdout.strip()
         except (OSError, subprocess.CalledProcessError):
             excl = None
     if excl:
+        excl = os.path.join(at, excl)  # git answers from the folder it was asked in
         os.makedirs(os.path.dirname(excl) or ".", exist_ok=True)
         lines = open(excl).read().splitlines() if os.path.exists(excl) else []
         if ".joggernaut/" not in lines:

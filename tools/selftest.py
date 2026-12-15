@@ -730,6 +730,35 @@ with tempfile.TemporaryDirectory() as t:
         r, n = fetch(["completed"] * 6, "--created", open_window)
         if r.returncode == 0 or n is not None:
             bad.append("fetch: a window that hasn't ended (%s) was written" % open_window)
+    # Where fetch may write: git is asked in the folder the file goes to, not where fetch runs.
+    # Another repository's tracked file is refused and kept, run from inside a repository or
+    # from no repository at all; a file outside the repository fetch runs in is written; and
+    # .joggernaut/ is kept out of the commits of the repository it sits in.
+    json.dump([dict(r, status="completed") for r in rows], open(t + "/runs.json", "w"))
+    for d in ("/here", "/there", "/plain"):
+        os.makedirs(t + d)
+        if d != "/plain":
+            subprocess.run(["git", "init", "-q"], cwd=t + d, check=True)
+    open(t + "/there/kept.jsonl", "w").write("tracked\n")
+    subprocess.run(["git", "add", "kept.jsonl"], cwd=t + "/there", check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "kept"],
+                   cwd=t + "/there", check=True)
+    fetch_to = lambda out, cwd: subprocess.run(
+        [sys.executable, M, "fetch", "--repo", "o/r", "--workflow", "ci.yml", "--out", t + out],
+        cwd=t + cwd, env=env, capture_output=True, text=True)
+    for cwd in ("/plain", "/here"):
+        r = fetch_to("/there/kept.jsonl", cwd)
+        if r.returncode != 2 or "is tracked by git" not in r.stderr or open(t + "/there/kept.jsonl").read() != "tracked\n":
+            bad.append("fetch: another repository's tracked file should be refused and kept (run from %s)\n%s%s"
+                       % (cwd, r.stdout, r.stderr))
+    r = fetch_to("/plain/runs.jsonl", "/here")
+    if r.returncode != 0 or not os.path.exists(t + "/plain/runs.jsonl"):
+        bad.append("fetch: a file outside the repository it runs in should be written\n" + r.stderr)
+    r = fetch_to("/there/.joggernaut/runs.jsonl", "/here")
+    kept_out = lambda d: os.path.exists(t + d + "/.git/info/exclude") and ".joggernaut/" in open(
+        t + d + "/.git/info/exclude").read().split("\n")
+    if r.returncode != 0 or not kept_out("/there") or kept_out("/here"):
+        bad.append("fetch: .joggernaut/ should be kept out of the commits of the repository it is in\n" + r.stderr)
 # Tails compare like with like: with no change, 150 runs before and 5 after, the after
 # side's slowest run must not look better nearly every time (a max of 150 against a max of 5).
 better = 0
