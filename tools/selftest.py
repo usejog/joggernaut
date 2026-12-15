@@ -74,6 +74,19 @@ def check_rule_fixtures():
     expect("duplicate skill rules", skill)
     shutil.copy(ROOT + "/" + skill, skill)
 
+    # A stale measure.py copy is caught even when the skill no longer mentions it.
+    shutil.copytree("skills/ci-workflow", "skills/ci-stale")
+    stale = "skills/ci-stale/SKILL.md"
+    text = open(stale).read().replace("name: ci-workflow", "name: ci-stale", 1).replace("measure.py", "measure script")
+    open(stale, "w").write(text)
+    open("skills/ci-stale/scripts/measure.py", "w").write("stale\n")
+    check.errors.clear()
+    check.check_skills()
+    if [e for e in check.errors if e.startswith("skills/ci-stale/scripts/measure.py ")] != check.errors \
+            or len(check.errors) != 1:
+        bad.append("check.py: stale measure copy without a mention: %r" % check.errors)
+    shutil.rmtree("skills/ci-stale")
+
     # Keep the guard copy in sync so only the duplicate in the source can fail this check.
     with open("snippets/AGENTS.md", "a") as f:
         f.write("\n<!-- rules:start -->\none run is enough\n<!-- rules:end -->\n")
@@ -4200,6 +4213,14 @@ try:
         repo_check.check_leaks()
         if bool(repo_check.errors) != flagged:
             bad.append("check.py leak scan on %r: %r" % (text, repo_check.errors))
+    os.remove("f.md")
+    os.makedirs("tools", exist_ok=True)
+    with open("tools/check.py", "w") as f:
+        f.write("contact bob" + "@gmail.com\n")
+    del repo_check.errors[:]
+    repo_check.check_leaks()
+    if not any(e.startswith("tools/check.py:") for e in repo_check.errors):
+        bad.append("check.py leak scan skipped tools/check.py itself: %r" % repo_check.errors)
     if len(bad) == _before:
         print("ok   check.py leak scan finds a leak after an allowed address on the same line")
 finally:

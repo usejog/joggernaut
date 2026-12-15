@@ -95,17 +95,18 @@ def check_skills():
             err("%s: over 500 lines" % path)
         check_rules(path, text)
         mp = os.path.join(os.path.dirname(path), "scripts", "measure.py")
-        if "measure.py" in body:
-            if not os.path.exists(mp):
-                err("%s: mentions measure.py but has no scripts/measure.py" % path)
-            elif open(mp).read() != measure:
-                err("%s differs from skills/ci-measure/scripts/measure.py" % mp)
+        if "measure.py" in body and not os.path.exists(mp):
+            err("%s: mentions measure.py but has no scripts/measure.py" % path)
         ev = os.path.join(os.path.dirname(path), "references", "evidence.md")
         if not os.path.exists(ev):
             err("%s: no references/evidence.md" % path)
         for ref in re.findall(r"`(references/[\w.-]+|scripts/[\w.-]+)`", body):
             if not os.path.exists(os.path.join(os.path.dirname(path), ref)):
                 err("%s: refers to missing %s" % (path, ref))
+    # Every copy must match the source, whether or not the skill's prose mentions it.
+    for mp in sorted(glob.glob("skills/*/scripts/measure.py")):
+        if open(mp).read() != measure:
+            err("%s differs from skills/ci-measure/scripts/measure.py" % mp)
     guide = open("skills/ci-measure/references/measuring.md").read()
     for g in glob.glob("skills/*/references/measuring.md"):
         if open(g).read() != guide:
@@ -155,8 +156,6 @@ def check_leaks():
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for f in files:
             path = os.path.join(root, f)
-            if path == "./tools/check.py":
-                continue
             try:
                 text = open(path, encoding="utf-8").read()
             except (UnicodeDecodeError, OSError):
