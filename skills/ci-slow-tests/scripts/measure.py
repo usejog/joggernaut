@@ -763,9 +763,10 @@ def latest_jobs(run):
 
 
 def run_wall(run):
-    jobs = [j for j in latest_jobs(run) if j.get("completed_at")]
+    """Run start to the last job that ran and finished, or None when no job ran."""
+    jobs = [j for j in latest_jobs(run) if executed(j) and j.get("completed_at")]
     if not jobs:
-        return secs(run.get("run_started_at") or run.get("created_at"), run.get("updated_at"))
+        return None
     start = run.get("run_started_at") or run.get("created_at")
     return max(secs(start, j["completed_at"]) or 0.0 for j in jobs)
 
@@ -812,10 +813,10 @@ def this_attempt(run):
     """The final attempt's jobs that ran in it. A rerun of failed jobs lists the jobs that
     passed before under the new attempt too, newly queued but with their old start and end:
     they ran before this attempt started, so its path and its called workflows' times
-    leave them out."""
+    leave them out. A skipped job never ran, even when it has timestamps."""
     start = ts(run.get("run_started_at") or run.get("created_at"))
     return [j for j in latest_jobs(run)
-            if (j.get("started_at") or j.get("created_at")) and ts(j.get("started_at") or j["created_at"]) >= start - LINK_EARLY]
+            if executed(j) and ts(j.get("started_at")) >= start - LINK_EARLY]
 
 
 def path_split(run, pattern=None):
@@ -958,6 +959,8 @@ def executions(r):
     key = lambda j: (j.get("name"), j.get("started_at"), j.get("completed_at"))
     first, seen, jobs = {}, set(), []
     for j in r.get("jobs", []):
+        if j.get("conclusion") == "skipped":
+            continue  # a skipped job never ran, even if its timestamps span time
         # A job cancelled in the queue can have both timestamps without ever using a
         # runner. Keep older records with no runner field and jobs whose steps did run.
         if (j.get("conclusion") == "cancelled" and "runner_name" in j and not j["runner_name"]
@@ -1132,7 +1135,8 @@ def cmd_split(a):
             if len(rs) > 1 and not failed:
                 # From the push (creation), so a rerun's extra wait counts.
                 start = min(ts(x["created_at"]) for x in rs)
-                ends = [ts(j["completed_at"]) for x in rs for j in latest_jobs(x) if j.get("completed_at")]
+                ends = [ts(j["completed_at"]) for x in rs for j in latest_jobs(x)
+                        if executed(j) and j.get("completed_at")]
                 if ends:
                     cross.append(max(ends) - start)
     # Each workflow once, by its newest run's display name (a file can be renamed).
@@ -1667,7 +1671,10 @@ def timed_runs(runs, a, side, excluded, keep=None):
                             # clock is read first, as main read it: an unreadable one stops.)
                             why, d = "job %s has no start time" % a.job, None
             else:
-                d = run_wall(r)
+                if not any(executed(j) for j in latest_jobs(r)):
+                    why = "no job started"
+                else:
+                    d = run_wall(r)
         if not why and d is not None and d <= 0:
             why = "zero duration"
         if why or d is None:

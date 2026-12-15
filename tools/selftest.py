@@ -4182,6 +4182,33 @@ else:
     print("note never-laxer check not run: no base measure.py (set JOGGERNAUT_BASE_MEASURE to one, or run on"
           " a pull request's merge commit)")
 
+# Never-started and skipped jobs are not work: they don't set the run's wall, the slowest
+# path, runner-minutes, or a timed run in compare.
+with tempfile.TemporaryDirectory() as t:
+    run = _run(1, [_job("test", 0, 1, 30), _job("deploy", 30, 30, 100, conclusion="skipped")], 0)
+    if mm.run_wall(run) != 30:
+        bad.append("no-work jobs: a skipped job set the run's wait: %r" % mm.run_wall(run))
+    chain, parts, _ = mm.path_split(run)
+    if [j["name"] for j in chain] != ["test"] or abs(sum(parts.values()) - 30) > 1e-6:
+        bad.append("no-work jobs: a skipped job was on the slowest path: %r %r" % ([j["name"] for j in chain], parts))
+    if mm.run_minutes(run) != 1 or [j["name"] for j in mm.executions(run)] != ["test"]:
+        bad.append("no-work jobs: a skipped job was charged runner-minutes: %r %r"
+                   % (mm.run_minutes(run), [j["name"] for j in mm.executions(run)]))
+    for side, base_id, secs in (("b", 101, 50), ("a", 201, 10)):
+        rows = []
+        for i in range(5):
+            t0 = (base_id + i) * 4000
+            rows.append(_run(base_id + i, [_job("docs", t0, t0, t0 + secs, conclusion="skipped")], t0))
+        with open(os.path.join(t, side), "w") as f:
+            f.write("".join(json.dumps(x) + "\n" for x in rows))
+    r = subprocess.run([sys.executable, M, "compare", "--before", t + "/b", "--after", t + "/a", "--json"],
+                       capture_output=True, text=True)
+    v = json.loads(r.stdout) if r.returncode == 0 else {}
+    if r.returncode != 0 or v.get("verdict_code") != "not_enough_runs" or v.get("before_runs") != 0 \
+            or v.get("after_runs") != 0 or sum(1 for x in v.get("excluded", []) if x[2] == "no job started") != 10:
+        bad.append("compare: runs whose jobs never started were timed: %r\n%s%s"
+                   % (v.get("verdict") or r.stdout[:200], r.stderr[-300:]))
+
 # tools/check.py's leak scan: a leak after an allowed address on the same line is still found
 import importlib.util  # noqa: E402
 _here = os.getcwd()
