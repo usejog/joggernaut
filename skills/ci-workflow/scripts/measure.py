@@ -321,6 +321,26 @@ def shape_problem(r):
     return "; ".join(why) or None
 
 
+# GitHub's run listing can give a file with its ref (".github/workflows/build.yml@main").
+# A file name that itself holds @ or ends in another workflow extension keeps it.
+PATH_AT_REF = re.compile(r"(\.ya?ml)@(?!.*\.ya?ml$).*$")
+
+
+def normalized_paths(runs):
+    """Normalize workflow paths and fill a missing file from another run of the same workflow
+    id, so every reader matches and groups workflows the same way."""
+    for r in runs:
+        if r.get("path"):
+            r["path"] = PATH_AT_REF.sub(r"\1", r["path"])
+    # A run saved with no file but with its workflow's id takes the file another run of that
+    # id names.
+    id_path = {r["workflow_id"]: r["path"] for r in runs if r.get("path") and r.get("workflow_id") is not None}
+    for r in runs:
+        if not r.get("path") and r.get("workflow_id") in id_path:
+            r["path"] = id_path[r["workflow_id"]]
+    return runs
+
+
 def read_runs(path, saved_ok=True, need_jobs=True):
     """Runs from a JSONL file fetch wrote, or from a folder of GitHub's saved answers
     (runs_from_dir). A comparison passes saved_ok=False: a folder can't show the query that
@@ -331,7 +351,7 @@ def read_runs(path, saved_ok=True, need_jobs=True):
             die("%s is a folder of saved answers; compare reads only files fetch wrote: a saved"
                 " listing can't show which query filled it, so a missing failure can't be ruled out."
                 " Describe these runs with split --runs-dir; measure with fetch" % path)
-        return checked(path, runs_from_dir(path, need_jobs))
+        return normalized_paths(checked(path, runs_from_dir(path, need_jobs)))
     if not os.path.isfile(path):
         die("no file or folder %s" % path)
     runs = []
@@ -343,7 +363,7 @@ def read_runs(path, saved_ok=True, need_jobs=True):
                     runs.append(json.loads(line))
                 except ValueError:
                     die("%s line %d isn't JSON; give a file fetch wrote, or a folder of saved answers" % (path, n))
-    return checked(path, runs)
+    return normalized_paths(checked(path, runs))
 
 
 def checked(path, runs):
@@ -1019,17 +1039,6 @@ def cmd_split(a):
     for r in every:
         if r.get("head_sha"):
             r["head_sha"] = r["head_sha"].lower()  # one commit, however a file spells it
-    # GitHub's run listing can give a file with its ref (".github/workflows/build.yml@main").
-    for r in every:
-        if r.get("path"):
-            # (Not when what follows is itself a workflow file name, which is a legal file name.)
-            r["path"] = re.sub(r"(\.ya?ml)@(?!.*\.ya?ml$).*$", r"\1", r["path"])
-    # A run saved with no file but with its workflow's id takes the file another run of that
-    # id names.
-    id_path = {r["workflow_id"]: r["path"] for r in every if r.get("path") and r.get("workflow_id") is not None}
-    for r in every:
-        if not r.get("path") and r.get("workflow_id") in id_path:
-            r["path"] = id_path[r["workflow_id"]]
     # (fetch saves a run's file and id together; a run with an id and no file comes only from
     # a hand-built file, and is taken as its id's workflow.)
     # --workflow selects by display name, as it always has: a file name would read runs the

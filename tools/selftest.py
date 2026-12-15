@@ -3526,6 +3526,33 @@ with tempfile.TemporaryDirectory() as t:
     got = json.loads(_split(t, at_rows, "--json").stdout or "{}")
     if got.get("wait_all_workflows_commits") != 0:
         bad.append("split: @ in file names: %r" % got.get("wait_all_workflows_commits"))
+    # A path with its ref is normalized when runs are read, so compare matches and groups it
+    # like split does, and a run with only its workflow id takes the named file.
+    backfill = _run(93000, [_job("test", 0, 1, 30)], 0)
+    backfill["workflow_id"] = 7
+    named = dict(backfill, id=93001, path=".github/workflows/ci.yml@main")
+    backfill["path"] = None
+    differential.write(t + "/backfill.jsonl", [backfill, named])
+    got = mm.read_runs(t + "/backfill.jsonl")
+    if [r.get("path") for r in got] != [".github/workflows/ci.yml"] * 2:
+        bad.append("read_runs: workflow path with a ref or missing path wasn't normalized: %r" % got)
+    for side, base_id, path, secs in (("b", 93100, ".github/workflows/ci.yml@main", 60),
+                                       ("a", 93200, ".github/workflows/ci.yml", 30)):
+        rows = []
+        for i in range(5):
+            t0 = (base_id + i) * 4000
+            x = _run(base_id + i, [_job("test", t0, t0 + 1, t0 + secs)], t0)
+            x.update(path=path, workflow_id=7, head_sha="%040x" % (base_id + i),
+                     fetch_window="2026-09-01..2026-09-02" if side == "b"
+                     else "2026-10-01..2026-10-02")
+            rows.append(x)
+        differential.write(t + "/" + side, rows)
+    r = subprocess.run([sys.executable, M, "compare", "--before", t + "/b", "--after", t + "/a",
+                        "--workflow", "ci.yml", "--json"], capture_output=True, text=True)
+    v = json.loads(r.stdout) if r.returncode == 0 else {}
+    if v.get("verdict_code") != "faster":
+        bad.append("compare: a workflow path with its ref didn't match --workflow: %r\n%s"
+                   % (v.get("verdict") or r.stdout[:200], r.stderr[-300:]))
     # One file on two events, all passing, is a cross-workflow commit with or without an unrelated run.
     two_ok = [dict(two_ev[0]), dict(two_ev[1], conclusion="success")]
     two_ok[1]["jobs"] = [dict(j, conclusion="success") for j in two_ok[1]["jobs"]]
