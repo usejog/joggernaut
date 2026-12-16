@@ -52,6 +52,8 @@ change what gets built and tested:
 
 In a job that already uses `actions/setup-java`, its `cache: maven` input
 caches `~/.m2/repository`, keyed on the build files (setup-java README).
+From v6 the same input also caches the JDK it downloads, as its own cache
+entry, unless the job sets `cache-jdk: false`.
 Adding setup-java to a job that gets Java elsewhere is a person's call: it
 writes its own `~/.m2/settings.xml` by default. Read the pinned version's docs for
 anything else the input turns on, and keep the rest of the job as it
