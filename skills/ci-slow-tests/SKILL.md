@@ -107,6 +107,9 @@ in `references/measuring.md`.
    only the application's own logging, leaving the test runner's output as
    it was, and turn off the reporter's sending of events in tests with its
    own setting, leaving any code it wraps to run as before.
+   A level raised only to production's (`:info` in Rails) still runs
+   block-form log calls at that level and above (`logger.info { … }`);
+   Ruby's Logger skips a block only when the level keeps its entry out.
 4. **Check cores before shards.** Compare the test runner's worker count with
    the runner's cores (`nproc` in a CI step, or the runner's documented
    size: GitHub's standard Linux runner has 4 on public repositories and 2 on
