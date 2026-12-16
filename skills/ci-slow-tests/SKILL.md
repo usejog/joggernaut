@@ -128,8 +128,15 @@ in `references/measuring.md`.
    **With a matrix of test shards, check two things before adding shards.**
    - **Whether one shard is usually last.** `measure.py split --json` lists
      each matrix leg as its own job in `jobs` where the names differ.
-     The table gives medians. For each run in the fetched history,
-     compare the legs' finish times, then their steps.
+     It gives each leg's median `total` (start to finish) and `running`
+     (time in steps not named as setup or cleanup): read them side by
+     side. A leg whose `total` sits above the others' while its `running`
+     doesn't is held up by setup, cleanup or time outside its steps, which
+     moving test files won't shorten. Compare legs of one matrix
+     configuration only: a Linux and a Windows leg, or two Python
+     versions, differ by nature, not by how the tests were split. For
+     each run in the fetched history, compare those legs' finish times,
+     then their steps.
      Is one late getting a runner? Does only one run migration checks,
      build assets or merge reports? Boardy's first shard also ran tests
      for other apps. Redistributing files won't move that work. Allow
