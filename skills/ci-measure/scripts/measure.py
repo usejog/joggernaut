@@ -421,6 +421,7 @@ def runs_from_dir(path, need_jobs=True):
         js = sorted(jobs.get(r["id"], {}).values(), key=lambda j: (j.get("run_attempt", 1), j["id"]))
         why, att = None, r.get("run_attempt") or 1
         attempts = {j.get("run_attempt") or 1 for j in js}
+        rerun = attempt_mismatch(r, js)
         if r.get("status") != "completed":
             why = "not finished (%s)" % r.get("status")
         elif not need_jobs:
@@ -429,9 +430,8 @@ def runs_from_dir(path, need_jobs=True):
             why = "no jobs page saved (save it as jobs-%d.json)" % r["id"]
         elif len(js) < job_total.get(r["id"], 0):
             why = "%d of its %d jobs saved" % (len(js), job_total[r["id"]])
-        elif js and max(attempts) != att and not (r.get("conclusion") == "startup_failure" and max(attempts) < att):
-            # The listing and the jobs were saved at different times (a rerun in between).
-            why = "its jobs are of attempt %d but the listing says attempt %d; save both again" % (max(attempts), att)
+        elif rerun:
+            why = rerun + "; save both again"
         elif att > 1 and js and attempts == {att}:
             why = "only attempt %d's jobs saved; save them with filter=all" % att
         if why:
@@ -445,6 +445,17 @@ def runs_from_dir(path, need_jobs=True):
         die("%d of the %d runs in %s can't be read whole, more than one in 20; save their jobs pages"
             " (filter=all) and read again" % (len(left_out), len(runs), path))
     return out
+
+
+def attempt_mismatch(r, jobs):
+    """Why a run's jobs and its listing disagree on the attempt, or None. The two are read at
+    different times, so a rerun in between saves the listing's conclusion beside another
+    attempt's jobs. A startup failure on a rerun makes no jobs, so its newest jobs may be older."""
+    att = r.get("run_attempt") or 1
+    newest = max([j.get("run_attempt") or 1 for j in jobs] or [att])
+    if newest != att and not (r.get("conclusion") == "startup_failure" and newest < att):
+        return "its jobs are of attempt %d but the listing says attempt %d" % (newest, att)
+    return None
 
 
 # ---------------------------------------------------------------- fetch
@@ -654,22 +665,30 @@ def write_runs(a, runs, out, may_leave_out):
         if i and i % 50 == 0:
             check_rate()  # other tools may share this token; stop at the floor, not past it
             print("  %d of %d runs read" % (i, len(runs)), file=sys.stderr)
-        read = "jobs"
+        read, why, rerun = "jobs", None, None
         try:
             pages = gh_get("%s/runs/%d/jobs?filter=all&per_page=100" % ("repos/%s/actions" % a.repo, r["id"]),
                            paginate=True, keep_going=True)
             jobs = fetched_jobs(r["id"], pages)
-            read = "pull requests"
-            bases, found = pr_bases(a, r)
+            # A rerun between listing the run and reading its jobs saves the listing's
+            # conclusion beside another attempt's jobs: leave it out like a run not read.
+            rerun = attempt_mismatch(r, jobs)
+            if rerun:
+                why = rerun + " (rerun while fetching)"
+            else:
+                read = "pull requests"
+                bases, found = pr_bases(a, r)
         except Unread as e:
-            left_out.append("run %d (%s), %s read failed %d times: %s"
-                            % (r["id"], r.get("conclusion") or r.get("status"), read, TRIES, e.why))
+            why = "%s read failed %d times: %s" % (read, TRIES, e.why)
+        if why:
+            left_out.append("run %d (%s), %s" % (r["id"], r.get("conclusion") or r.get("status"), why))
             if len(left_out) > may_leave_out:
                 die("%s; not writing %s: %s" % (
                     left_out[-1], a.out,
-                    "a window read whole must hold every run (one left out could be a failure); its runs"
-                    " have all finished, so fetching it again reads the same ones" if not may_leave_out
-                    else "more than one run in 20 couldn't be read; fetch again later"))
+                    ("a window read whole must hold every run (one left out could be a failure); "
+                     + ("fetch it again once the rerun has finished" if rerun else
+                        "its runs have all finished, so fetching it again reads the same ones"))
+                    if not may_leave_out else "more than one run in 20 couldn't be read; fetch again later"))
             continue
         rec = record(r, jobs, bases, found)
         # How the run was read: the --created window (null without one), so compare can tell a

@@ -1480,6 +1480,24 @@ with tempfile.TemporaryDirectory() as t:
         saved = {r["id"]: [j["id"] for j in r["jobs"]] for r in map(json.loads, open(path))} if os.path.exists(path) else {}
         if ex is not None or set(saved) != {11, 12, 13} or saved.get(12) != ids:
             bad.append("fetch: expected jobs %r exactly once in run 12\n%s%s" % (ids, so, err))
+
+    # A rerun between listing run 12 (attempt 1, a failure) and reading its jobs: the jobs
+    # page holds attempt 2 as well. The listing's conclusion isn't those jobs', so the run is
+    # left out and named, as the saved-answers reader does, never written half one, half other.
+    rerun = [{"total_count": 2, "jobs": [first, dict(last, id=103, run_attempt=2, conclusion="success")]}]
+    path, (_, so, err, ex) = fetch_with("<=" + _at(100), reply=json.dumps(rerun))
+    ids = [json.loads(l)["id"] for l in open(path)] if os.path.exists(path) else []
+    if ex is not None or ids != [11, 13] or "run 12 (failure), its jobs are of attempt 2 but the listing says attempt 1" not in so:
+        bad.append("fetch: a run rerun while fetching should be left out and named: %r\n%s%s" % (ids, so, err))
+    path, (_, so, err, ex) = fetch_with(window, reply=json.dumps(rerun), previous="previous history\n")
+    if ex is None or "once the rerun has finished" not in err or open(path).read() != "previous history\n":
+        bad.append("fetch: a window with a run rerun while fetching should leave the file alone\n" + so + err)
+    # Once the listing says attempt 2 too, both agree and the run is kept with both attempts.
+    listed[1] = dict(listed[1], run_attempt=2, conclusion="success")
+    path, (_, so, err, ex) = fetch_with(window, reply=json.dumps(rerun))
+    saved = {r["id"]: r for r in map(json.loads, open(path))} if os.path.exists(path) else {}
+    if ex is not None or [j["id"] for j in saved.get(12, {}).get("jobs", [])] != [101, 103]:
+        bad.append("fetch: a rerun read after it finished should be kept with both attempts\n%s%s" % (so, err))
 mm.sleep = mm.time.sleep
 
 
