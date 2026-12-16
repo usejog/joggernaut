@@ -11,8 +11,9 @@ every step here, and each change is its own pull request.
 Note how the workflow caches today: `gradle/actions/setup-gradle`,
 `actions/setup-java` with `cache: gradle` or `cache: maven`, an
 `actions/cache` step over `~/.gradle` or `~/.m2`, or nothing. `measure.py
-cachelog` doesn't read setup-gradle's own log lines; take its outcome from
-the job summary setup-gradle writes, or record it as unknown.
+cachelog` doesn't read setup-gradle's own log lines, and GitHub's API
+doesn't serve job summaries: record setup-gradle's outcome as unknown
+unless a person reads the job summary it writes.
 
 Leave a build out of this recipe, for a person, where a restored cache could
 change what gets built and tested:
