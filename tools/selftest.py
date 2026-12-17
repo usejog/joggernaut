@@ -578,7 +578,11 @@ if path == "rate_limit":
 elif "/pulls?" in path:
     from urllib.parse import unquote
     head = unquote(re.search(r"[?&]head=([^&]+)", path).group(1))
-    print(json.dumps(json.loads(os.environ.get("FAKE_PULLS") or "{}").get(head, [])))
+    prs = json.loads(os.environ.get("FAKE_PULLS") or "{}").get(head, [])
+    if "--paginate" in sys.argv and "--slurp" in sys.argv:
+        print(json.dumps([prs[i:i + 100] for i in range(0, len(prs), 100)] or [[]]))
+    else:
+        print(json.dumps(prs[:100]))
 elif "/jobs" in path:
     rid = int(re.search(r"/runs/(\d+)/jobs", path).group(1))
     jobs = [r for r in runs if r["id"] == rid][0]["jobs"]
@@ -716,6 +720,23 @@ with tempfile.TemporaryDirectory() as t:
                   if want == "two" else [(min(c0, c1), [], ["main"]), (max(c0, c1), [], ["main"])])
         if r.returncode != 0 or got != expect:
             bad.append("fetch #37: closed pull requests on one branch (%s): %r\n%s" % (want, got, r.stderr))
+    # A long-lived release branch: the most recent hundred PRs all targeted
+    # main, but this run was made when an older PR into release was open.
+    recent = [{"number": i, "base": {"ref": "main"}, "created_at": "2026-11-01T00:00:00Z", "closed_at": None}
+              for i in range(101, 1, -1)]
+    older = {"number": 1, "base": {"ref": "release"}, "created_at": "2026-01-01T00:00:00Z", "closed_at": None}
+    for pulls, bases, candidates in ((recent + [older], ["main", "release"], [1]),
+                                     (recent[:-1] + [older], ["main", "release"], [1]),
+                                     (recent[:-1] + [older, older], ["main", "release"], [1]),
+                                     (recent + [dict(older, base={"ref": "main"})], ["main"], [1])):
+        reply = json.dumps({"o:reused": pulls})
+        r = subprocess.run([sys.executable, M, "fetch", "--repo", "o/r", "--out", out] + list(window),
+                           cwd=t, env=dict(env, FAKE_RUNS=t + "/reused.json", FAKE_PULLS=reply),
+                           capture_output=True, text=True)
+        got = [(x["pull_request_bases"], x["pull_requests_found"]) for x in map(json.loads, open(out))] \
+            if r.returncode == 0 else []
+        if got != [(bases, candidates), (bases, candidates), (bases, [])]:
+            bad.append("fetch: a branch with %d pull requests: %r\n%s" % (len(pulls), got, r.stderr))
     r, n = fetch(["completed"] * 5 + ["queued"])
     if r.returncode != 0 or n != 5:
         bad.append("fetch: without a window, the finished runs should be written (%r runs)\n%s" % (n, r.stderr))

@@ -610,11 +610,15 @@ def pr_bases(a, r):
         return [(p.get("base") or {}).get("ref") for p in listed], []
     owner = a.repo.split("/")[0]
     prs = gh_get("repos/%s/pulls?state=all&per_page=100&head=%s" % (
-        a.repo, quote("%s:%s" % (owner, r["head_branch"]), safe="")), missing=True, keep_going=True) or []
+        a.repo, quote("%s:%s" % (owner, r["head_branch"]), safe="")),
+        paginate=True, missing=True, keep_going=True) or []
+    # Even if the first hundred pull requests targeted main, a branch
+    # reused for releases can have an older pull request into another base.
+    prs = [p for page in prs for p in page]
     made = ts(r.get("created_at"))
-    # Every pull request needs its open time and a closed_at field (null while open), and the
-    # page must hold them all (under 100), or which were open then can't be told.
-    whole = made is not None and len(prs) < 100 and all(
+    # Every pull request needs its open time and a closed_at field (null while open),
+    # or which were open then can't be told.
+    whole = made is not None and all(
         p.get("number") and p.get("created_at") and "closed_at" in p for p in prs)
     # Candidates only, never an owner: pull_request and pull_request_target runs, and a pull
     # request counts until an hour after it closed (a `closed` event's run comes just after).
@@ -623,7 +627,7 @@ def pr_bases(a, r):
                  and (p["closed_at"] is None or made <= ts(p["closed_at"]) + 3600)]
     # The bases stay every base the branch's pull requests used, as before: a pull request's
     # base can change after the run, so the one found now isn't the run's for certain.
-    return sorted({(p.get("base") or {}).get("ref") for p in prs}), sorted(p["number"] for p in open_then)
+    return sorted({(p.get("base") or {}).get("ref") for p in prs}), sorted({p["number"] for p in open_then})
 
 
 def fetched_jobs(rid, pages):

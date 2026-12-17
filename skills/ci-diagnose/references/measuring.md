@@ -110,8 +110,9 @@ record the same way on both sides:
 
 - The branch: `compare --base BRANCH` (the branch the fix merged into)
   keeps only pull request runs whose recorded target is that branch alone
-  (`fetch` records it, looking it up by the run's head branch once the pull
-  request has closed) and pushes to it. Everything else is left out on
+  (`fetch` records it, looking through every page of the head branch's pull
+  requests once the pull request has closed) and pushes to it. A branch
+  used for several bases doesn't identify one. Everything else is left out on
   both sides whether it passed or failed, fork runs included (closed fork
   pull requests can't be found), so a gap in the record can't shift the
   failure rate.
