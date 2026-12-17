@@ -77,6 +77,9 @@ A rate limit stops `fetch` at once, with the time it resets.
 Even on a successful read, the distinct job ids must account for every
 page's `total_count`. If the count is missing or doesn't match, or two
 copies of a job disagree, `fetch` stops without replacing the old file.
+With `--created`, the run listing must agree across pages too: the same
+count, and the same record wherever a run id repeats. Only distinct runs
+count towards the window or the baseline's limit.
 
 Write `.joggernaut/baseline.md`: workflow, job and runner label measured, run
 count, median and the slowest runs as `split` printed them (and the group

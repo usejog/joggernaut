@@ -538,24 +538,39 @@ def cmd_fetch(a):
         q += "&branch=" + quote(a.branch, safe="")
     if a.created:
         q += "&created=" + quote(a.created, safe="")
-    runs, seen, page, total = [], set(), 1, None
-    while len(runs) < a.limit:
+    by_id, page, total = {}, 1, None
+    while len(by_id) < a.limit:
         data = gh_get("%s?%s&page=%d" % (base, q, page))
-        total = data.get("total_count") if total is None else total
-        batch = [r for r in data.get("workflow_runs", []) if r["id"] not in seen]
-        if not data.get("workflow_runs"):
+        if (not isinstance(data, dict) or not isinstance(data.get("workflow_runs"), list)
+                or type(data.get("total_count")) is not int or data["total_count"] < 0):
+            die("runs page %d: expected workflow_runs and total_count; fetch again" % page)
+        # A live diagnosis can shift as new runs finish. A closed window
+        # must still describe the same runs on the last page as on the first.
+        if total is None:
+            total = data["total_count"]
+        elif a.created and data["total_count"] != total:
+            die("total_count changed between runs pages (%d to %d); fetch the same window again"
+                % (total, data["total_count"]))
+        if not data["workflow_runs"]:
             break
-        seen.update(r["id"] for r in batch)  # a run created mid-listing shifts the pages
-        runs.extend(batch)
+        for r in data["workflow_runs"]:
+            if not isinstance(r, dict) or type(r.get("id")) is not int:
+                die("runs page %d: a run has no numeric id; fetch again" % page)
+            if by_id.setdefault(r["id"], r) != r and a.created:
+                die("run %d differs between listings; fetch the same window again" % r["id"])
+        if a.created and len(by_id) > total:
+            die("GitHub listed %d distinct runs but total_count is %d; fetch the same window again"
+                % (len(by_id), total))
         page += 1
+    runs = list(by_id.values())
     if a.created:
         # A window (START..END, or one day) is read whole; <=END (a baseline) keeps the
         # newest --limit runs up to END. Either way, every run kept must have finished.
         whole = not a.created.lstrip().startswith("<")
-        if whole and ((total or 0) > a.limit or len(runs) > a.limit):
+        if whole and total > a.limit:
             die("the window holds %d runs, more than --limit %d; raise --limit or choose a shorter"
-                " window, so the comparison sees all of it" % (max(total or 0, len(runs)), a.limit))
-        want = (total or 0) if whole else min(total or 0, a.limit)
+                " window, so the comparison sees all of it" % (total, a.limit))
+        want = total if whole else min(total, a.limit)
         if len(runs) < want:
             die("GitHub listed %d of the %d runs asked for (it lists at most 1,000 for a filtered"
                 " query); %s" % (len(runs), want, "choose a shorter window" if whole

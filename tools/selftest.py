@@ -1426,11 +1426,12 @@ with tempfile.TemporaryDirectory() as t:
 
     outs = itertools.count()
 
-    def fetch_with(created, calls=None, failing="/runs/12/jobs", reply=E502, previous=None):
+    def fetch_with(created, calls=None, failing="/runs/12/jobs", reply=E502, previous=None, run_pages=None):
+        if run_pages is None:
+            run_pages = [{"total_count": 3, "workflow_runs": listed}, {"total_count": 3, "workflow_runs": []}]
         script = [("rate_limit", ['{"resources": {"core": {"remaining": 5000, "reset": 0}}}']),
                   (failing, [reply]), ("/jobs", [jobs]),
-                  ("/runs?", [json.dumps({"total_count": 3, "workflow_runs": listed}),
-                              json.dumps({"total_count": 3, "workflow_runs": []})])]
+                  ("/runs?", [json.dumps(p) for p in run_pages])]
         a = types.SimpleNamespace(repo="o/r", workflow="ci.yml", event="push", branch=None, limit=10,
                                   created=created, out=t + "/runs-%d.jsonl" % next(outs))
         if previous is not None:
@@ -1459,6 +1460,30 @@ with tempfile.TemporaryDirectory() as t:
     path, (_, so, err, ex) = fetch_with("<=" + _at(100), failing="/jobs")
     if ex is None or os.path.exists(path) or "more than one run in 20" not in err:
         bad.append("fetch: a baseline with most runs unreadable was written\n" + so + err)
+
+    # Count runs, not rows, even within one page. A later count can reveal a
+    # missing run even when we have as many distinct ids as the first page promised.
+    def run_page(total, *rows):
+        return {"total_count": total, "workflow_runs": rows}
+    a_, b_, c_ = listed
+    for pages, reason in (([run_page(2, a_), run_page(3, c_)], "total_count"),
+                          ([run_page(3, a_, a_, c_)], "2 of the 3"),
+                          ([run_page(2, a_, b_), run_page(2, dict(b_, conclusion="success"))], "run 12"),
+                          ([run_page(1, a_, b_)], "total_count"),
+                          ([{"workflow_runs": listed}], "total_count"),
+                          ([{"total_count": 0}], "workflow_runs")):
+        pages.append(run_page(pages[-1].get("total_count", 3)))
+        calls = []
+        path, (_, so, err, ex) = fetch_with("2026-10-26", calls, reply=jobs, previous="keep\n", run_pages=pages)
+        if (ex is None or ex.code != 2 or reason not in err or open(path).read() != "keep\n"
+                or any("/jobs?" in c for c in calls)):
+            bad.append("fetch: inconsistent run pages (%s) should stop before jobs or output\n%s%s" % (reason, so, err))
+    for created, total in (("2026-10-26", 3), (None, 4)):
+        pages = [run_page(3, a_, a_, b_), run_page(total, b_, c_), run_page(total)]
+        path, (_, so, err, ex) = fetch_with(created, reply=jobs, run_pages=pages)
+        ids = [x["id"] for x in map(json.loads, open(path))] if os.path.exists(path) else []
+        if ex is not None or ids != [11, 12, 13]:
+            bad.append("fetch: expected three distinct runs across overlapping pages: %r\n%s%s" % (ids, so, err))
 
     # An HTTP success can still leave a job out. Two pages repeating the same job
     # don't account for two jobs, and a bad second run must not replace the old file.
