@@ -1,6 +1,6 @@
 ---
 name: ci-workflow
-description: Use when short GitHub Actions jobs each repeat checkout and setup, browser jobs install unused browsers or build the app twice, jobs wait on long needs chains, tools are compiled on every run, an old pull-request run keeps going after a new push, or a path filter leaves a required check pending.
+description: Restructures GitHub Actions job graphs to cut repeated setup and waits. Use when short GitHub Actions jobs each repeat checkout and setup, browser jobs install unused browsers or build the app twice, jobs wait on long needs chains, tools are compiled on every run, an old pull-request run keeps going after a new push, or a path filter leaves a required check pending.
 license: MIT
 compatibility: Needs Python 3.9+ and the GitHub CLI (gh), authenticated. Reads GitHub Actions runs.
 metadata:
@@ -18,6 +18,8 @@ had seven such checks and folded them into two jobs. This skill cuts that overhe
 Each step below rests on a result other teams published
 (`references/evidence.md`), on vendor docs (listed in the same file), or on
 the reasoning under "Why this works: reasoning", or says it is a choice.
+
+Requires: Python 3.9+, gh CLI logged in (`gh auth login`).
 
 <!-- rules:start -->
 ## The rules for any change to CI
