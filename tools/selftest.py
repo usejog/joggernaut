@@ -2323,6 +2323,39 @@ got = mm.job_split(_job_steps([("Set up job", 0, 2), ("Restore cache", 2, 40), (
 if got["running"] != 58 or got["setup"] != 2:
     bad.append("job_split: running should win where it overlaps setup: %r" % got)
 
+# A skipped step can have both timestamps. It neither covered setup nor
+# ran beside it, and a zero-length skip is not a sample for the median.
+for end in (0, 40):
+    job = _job_steps([("Install", 0, 40), ("Test", 0, end), ("Test", 40, 60)], 60)
+    job["steps"][1]["conclusion"] = "skipped"
+    parts = mm.job_split(job)
+    if (parts["setup"], parts["running"], mm.overlap_seconds(job)) != (40, 20, 0):
+        bad.append("split: a skipped step took time from setup or caused overlap: %r" % parts)
+    if mm.step_times(job) != [(("Install", 1), "setup", 40), (("Test", 2), "running", 20)]:
+        bad.append("split: a skip counted as a sample or renumbered the step that ran: %r" % mm.step_times(job))
+
+# A real zero-second execution still counts. Timing the job must not
+# erase the skipped occurrence or its original timestamps from the history.
+job = _job_steps([("Test", 0, 10), ("Test", 10, 10)], 10)
+job["steps"][0]["conclusion"] = "skipped"
+job["steps"][1]["conclusion"] = "success"
+original = copy.deepcopy(job)
+if mm.job_split(job)["other"] != 10 or mm.step_times(job) != [(("Test", 2), "running", 0)] \
+        or mm.overlap_seconds(job) != 0 or job != original:
+    bad.append("split: a zero-second execution was lost or the saved steps changed")
+
+with tempfile.TemporaryDirectory() as t:
+    rows = []
+    for i in range(3):
+        job = _job_steps([("Test", 0, 60 if not i else 0), ("Package", 60, 120)], 120)
+        job["steps"][0]["conclusion"] = "skipped" if i else "success"
+        rows.append(_run(i, [job], 0))
+    differential.write(t + "/steps.jsonl", rows)
+    r = run([M, "split", "--in", t + "/steps.jsonl", "--json"])
+    steps_ = json.loads(r.stdout or "{}").get("last_working_job_steps", {}).get("j", [])
+    if [(s["step"], s["runs"], s["median"]) for s in steps_] != [("Test", 1, 60), ("Package", 3, 60)]:
+        bad.append("split: two skips hid the time of the one Test step that ran: %r\n%s" % (steps_, r.stderr))
+
 # Gates: a long job whose one step has a setup word, or a step with no times, is never a gate.
 for steps, label in (([("Set up job", 2), ("Install and run e2e tests", 600)], "a setup word"),):
     ch = [_steps_job("work", 0, 1, [("Set up job", 1), ("Test", 100)]), _steps_job("e2e", 102, 103, steps)]

@@ -176,8 +176,9 @@ in `references/measuring.md`.
      workflow), how much sooner a run would end without them with every other
      job ending when it did (a median over every run, 0 where there were
      none; a gate other jobs need can save more), and the last job that did work before them, with its steps
-     in order and their median seconds (causes 26 and 27). With a called
-     workflow, that is the job to look at, not the caller's gate;
+     in order and their median seconds over the runs where each ran
+     (causes 26 and 27). A skip with timestamps isn't a run of the step.
+     With a called workflow, that is the job to look at, not the caller's gate;
    - every job's median split over the runs that ran it, called workflows'
      jobs included (`--json` lists every job, not only ten), and each called
      workflow's time, from its first job queued to its last done (read

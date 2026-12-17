@@ -727,6 +727,13 @@ def bucket(step_name, pattern=None):
     return "setup" if any(w in n for w in SETUP_WORDS) else "running"
 
 
+def job_for_timing(job):
+    """Keep skips in step order for name matching and occurrence numbers,
+    but treat them as untimed even if GitHub supplied both timestamps."""
+    return dict(job, steps=[{"name": s.get("name")} if s.get("conclusion") == "skipped" else s
+                            for s in job.get("steps") or []])
+
+
 def job_split(job, pattern=None):
     total = secs(job.get("started_at"), job.get("completed_at")) or 0.0
     waiting = secs(job.get("created_at"), job.get("started_at")) or 0.0
@@ -735,6 +742,7 @@ def job_split(job, pattern=None):
     # before cleanup, and the parts never add up to more than the job took.
     spans = []
     j0, j1 = ts(job.get("started_at")), ts(job.get("completed_at"))
+    job = job_for_timing(job)
     for s in job.get("steps", []):
         a, b = ts(s.get("started_at")), ts(s.get("completed_at"))
         if a is not None and b is not None:
@@ -888,6 +896,7 @@ def step_times(job, pattern=None):
     apart by its occurrence, never by a made-up name another step could have."""
     seen, out = {}, []
     j0, j1 = ts(job.get("started_at")), ts(job.get("completed_at"))
+    job = job_for_timing(job)
     for st in job.get("steps") or []:
         n = st.get("name") or ""
         seen[n] = seen.get(n, 0) + 1  # counted even untimed, so a later step keeps its number
@@ -910,6 +919,7 @@ def overlap_seconds(job):
     clipped to the job, so a reader can tell a one-second overlap from a real one."""
     j0, j1 = ts(job.get("started_at")), ts(job.get("completed_at"))
     spans = []
+    job = job_for_timing(job)
     for s in job.get("steps") or []:
         a, b = ts(s.get("started_at")), ts(s.get("completed_at"))
         if a is None or b is None:
