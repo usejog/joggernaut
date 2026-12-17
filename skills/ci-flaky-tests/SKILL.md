@@ -109,7 +109,10 @@ a race. Each of these can hide a failure or drop coverage without making the cod
    request targets, or the branch pushed). A pull request run with no base
    recorded (a closed pull request read from saved answers, or a fork's) is
    lined up with its own pull request's runs only, so it never stands
-   alone: read the runs with `fetch`, which records the base. GitHub lists a
+   alone: read the runs with `fetch`, which records the base. If the head
+   branch targeted several bases, `fetch` can record more than one. Those
+   failures still count, but can't stand alone, and a pass on an unknown
+   base can't separate two failures. GitHub lists a
    run's pull request only while it is open, so a closed one's runs are
    keyed by their branch, and pull requests that reused a branch count as
    one. `fetch` saves the candidates, the pull requests from that branch open

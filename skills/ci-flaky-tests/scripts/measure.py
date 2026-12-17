@@ -2770,15 +2770,21 @@ def cmd_flaky(a):
         return ("branch", r.get("event"), r.get("head_repo"), r.get("head_branch"))
     # Runs are lined up per workflow file and per base (the branch a pull request targets, or
     # the branch pushed): a base that broke breaks its own line only.
-    # A pull request whose base wasn't recorded (GitHub lists a run's pull requests only while
-    # open, and a fork's not at all) gets a line of its own: only its own runs can stand around
-    # its failures, so it never stands alone.
+    # A closed branch can list every base it ever targeted. Two runs with the
+    # same possible bases needn't have targeted the same one. Like a run with
+    # no base, keep the failure but don't use it to establish recurrence.
+    multiple_bases = {r["id"] for r in runs if (r.get("event") or "").startswith("pull_request")
+                      and len(set(r.get("pull_request_bases") or [])) > 1}
+
     def line_of(r):
         wf = r.get("path") or r.get("name") or ""
         ev = r.get("event") or ""
         if not ev.startswith("pull_request"):
             return wf, (ev, r.get("head_branch"))
-        return wf, (ev,) + (tuple(r.get("pull_request_bases") or []) or ("base unknown",) + pr_of(r))
+        bases = r.get("pull_request_bases")
+        if not bases or r["id"] in multiple_bases:
+            return wf, (ev, "base unknown") + pr_of(r)
+        return wf, (ev, bases[0])
     if not os.path.isdir(a.reports):
         die("%s isn't a folder" % a.reports)
     reports, empty, not_junit, txt_names, junit_names, attempt_info = {}, [], [], set(), set(), {}
@@ -2895,6 +2901,7 @@ def cmd_flaky(a):
                           "failed_txt_names_no_report_shows": lone, "workflows_with_no_junit_pass_evidence": no_pass,
                           "runs_without_base": sum(1 for r in runs if (r.get("event") or "").startswith("pull_request")
                                                    and not r.get("pull_request_bases")),
+                          "runs_with_multiple_bases": len(multiple_bases),
                           "branches_with_several_pull_requests": [{"branch": b, "pull_requests": n} for b, n in several],
                           "reruns_with_every_attempts_report": complete,
                           "xml_not_junit": not_junit}, indent=2))
@@ -2914,6 +2921,9 @@ def cmd_flaky(a):
         print("  %d pull-request runs have no base recorded (a closed pull request read from saved answers, or"
               " a fork's): each is lined up with its own pull request's runs only, so it can't stand alone;"
               " fetch records the base" % nobase)
+    if multiple_bases:
+        print("  %d pull-request runs have several possible bases: their failures count, but can't stand"
+              " alone, and their passes don't separate other failures" % len(multiple_bases))
     if empty:
         print("  folders with no report in them, counted as unread: %s" % ", ".join(empty[:10]))
     if not_junit:

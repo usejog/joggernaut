@@ -2454,6 +2454,22 @@ got, r = _flaky_rows(rows, reps)
 t_ = [x for x in (got or {"tests": []})["tests"] if x["test"].endswith("T")]
 if not t_ or t_[0]["recurring"] or t_[0]["alone_on_pull_requests"] != 0 or got.get("runs_without_base") != 10:
     bad.append("flaky: runs with no base recorded were lined up across bases: %r\n%s" % (t_, r.stderr))
+# A closed branch used for PRs into both main and release has two possible
+# bases. Seeing that pair on every run doesn't put them on the same branch.
+rows = [_fr(i, i + 1, i % 2 == 0) for i in range(7)]
+reps = {x["id"]: {"r.xml": _rep("p" if x["conclusion"] == "success" else "f")} for x in rows}
+for x in rows:
+    x.update(pull_requests=[], pull_request_bases=["main", "release"])
+got, r = _flaky_rows(rows, reps)
+if (not got or got.get("runs_with_multiple_bases") != 7 or got["runs_without_base"] != 0
+        or [(x["failed_runs"], x["alone_on_pull_requests"], x["recurring"]) for x in got["tests"]] != [(3, 0, False)]):
+    bad.append("flaky: mixed targets made a broken branch look flaky: %r" % (got or r.stderr))
+for x in rows:
+    x["pull_request_bases"] = ["release"]
+got, r = _flaky_rows(rows, reps)
+if not got or got.get("runs_with_multiple_bases") != 0 or not got["tests"][0]["recurring"]:
+    bad.append("flaky: a known base no longer separates failures: %r" % (got or r.stderr))
+
 # Two workflow files with one display name keep their own lines.
 rows = [_fr(0, 1, True, path="a.yml"), _fr(1, 2, False, path="b.yml"), _fr(2, 3, True, path="a.yml")]
 reps = {x["id"]: {"r.xml": _rep("p" if x["conclusion"] == "success" else "f")} for x in rows}
