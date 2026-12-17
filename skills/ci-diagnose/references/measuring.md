@@ -9,6 +9,15 @@ there and adds that folder to `.git/info/exclude`, so nothing gets committed.
 Needs Python 3.9+ and the GitHub CLI, logged in (`gh auth status`). If `gh`
 isn't logged in, stop and ask the person to run `gh auth login`.
 
+## Contents
+
+- [When the agent may not run the script's GitHub calls](#when-the-agent-may-not-run-the-scripts-github-calls)
+- [Baseline, before any change](#baseline-before-any-change)
+- [While the pull request is open](#while-the-pull-request-is-open)
+- [After merge](#after-merge)
+- [How compare decides, and why 5](#how-compare-decides-and-why-5)
+- [Break-it probe](#break-it-probe)
+
 ## When the agent may not run the script's GitHub calls
 
 Some teams guard what their agents run. `fetch` and `cachelog` run `gh`, and
