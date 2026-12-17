@@ -2782,6 +2782,34 @@ def _cmp(t, before, after, *flags):
 
 
 with tempfile.TemporaryDirectory() as t:
+    # The same workflow file can have another display name on a pull request.
+    # Selecting by name must not drop its failed runs from the denominator.
+    before = [_cr(i, [_J("test", 0, 100)]) for i in range(1, 6)]
+    after = [_cr(i, [_J("test", 0, 30)]) for i in range(6, 11)]
+    renamed = [dict(_cr(i, [_J("test", 0, 10, conclusion="failure")], conclusion="failure"), name="Checks")
+               for i in range(11, 19)]
+    v, r = _cmp(t, before, after + renamed, "--workflow", "CI")
+    if r.returncode != 2 or "run 11" not in r.stderr or "ci.yml" not in r.stderr:
+        bad.append("compare: --workflow hid failures of the same file under another name: %s" % (v.get("verdict") or r.stderr))
+    v, r = _cmp(t, before, after + renamed, "--workflow", "ci.yml")
+    if v.get("verdict_code") != "not_valid" or v.get("failed_after") != [8, 13]:
+        bad.append("compare: selecting the file should count every failure: %r" % v)
+    other = [dict(x, path=".github/workflows/lint.yml") for x in renamed]
+    v, r = _cmp(t, before, after + other, "--workflow", "CI")
+    if v.get("verdict_code") != "faster" or v.get("failed_after") != [0, 5]:
+        bad.append("compare: another workflow was included in CI's failures: %r" % v)
+    outside = [dict(renamed[0], event="push"), dict(renamed[1], pull_request_bases=["release"])]
+    v, r = _cmp(t, before, after + outside, "--workflow", "CI", "--base", "main")
+    if v.get("verdict_code") != "faster":
+        bad.append("compare: an old name on another event or base stopped the selection: %r" % v)
+    # A matching workflow id still identifies the run if the saved path differs.
+    v, r = _cmp(t, [dict(x, workflow_id=7) for x in before], after + [dict(other[0], workflow_id=7)],
+                "--workflow", "CI")
+    if r.returncode != 2 or "run 11" not in r.stderr:
+        bad.append("compare: a partial match on one workflow id passed: %r" % v)
+
+
+with tempfile.TemporaryDirectory() as t:
     # #11: a sibling that failed before the timed job started could have been its input: the
     # verdict is qualified, and the failed runs among the timed ones are counted. One that
     # failed after it started is counted, and the verdict stands.

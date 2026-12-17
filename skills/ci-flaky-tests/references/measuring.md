@@ -147,6 +147,11 @@ change at all. `fetch` records its window on each run (`fetch_window`), and
 none (an older `measure.py`'s, or one built by hand) is compared, with a
 line saying how its sides were read isn't known.
 
+If a workflow changed its display name, select it by file name
+(`--workflow ci.yml`). `compare` refuses a selection that leaves out runs
+of the same file or workflow id on the chosen event and base: the missing
+runs might be the failures.
+
 Runs that ran different jobs did different work. `compare` reads a run's
 work, as far as the jobs list shows it, as the set of jobs it ran (names
 with counts, so matrix legs count):

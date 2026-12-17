@@ -1733,11 +1733,25 @@ def cmd_compare(a):
     if both:
         die("%d run(s) are on both sides, e.g. %s; fetch the after side with --created"
             % (len(both), sorted(both)[0]))
-    if a.workflow and not any(workflow_matches(r, a.workflow) for r in rb + ra):
+    matched = [r for r in rb + ra if workflow_matches(r, a.workflow)]
+    if a.workflow and not matched:
         die("no run matches workflow %r (give its name or file name)" % a.workflow)
-    names = {r.get("path") or r.get("name") for r in rb + ra if workflow_matches(r, a.workflow)}
+    names = {r.get("path") or r.get("name") for r in matched}
     if len(names) > 1:
         die("runs from %d workflows; pass --workflow to compare one" % len(names))
+    target = lambda r: (not a.event or r.get("event") == a.event) and on_base(r, a.base)
+    if a.workflow:
+        # A pull request can rename the workflow. Filtering on the display name
+        # alone would then drop some of its runs, including any failures.
+        paths = {r["path"] for r in matched if r.get("path")}
+        ids = {r["workflow_id"] for r in matched if r.get("workflow_id") is not None}
+        for r in rb + ra:
+            if not target(r) or workflow_matches(r, a.workflow):
+                continue
+            if r.get("path") in paths or r.get("workflow_id") in ids:
+                die("--workflow %r leaves out run %d of the same workflow (%s, named %r); select the"
+                    " whole workflow by file name or measure a period with one file"
+                    % (a.workflow, r["id"], wf_key(r), r.get("name")))
     # How each side was read (#22). fetch records its --created window on every run; without one
     # it keeps only runs that had finished, so a side read while slow runs were still going
     # holds the fast ones. A file from an older measure.py, or built by hand, records nothing.
@@ -1774,8 +1788,7 @@ def cmd_compare(a):
         die("no run ran a job named %r" % a.ran)
     # The selection the failure check reads: every run of the workflow and event, any
     # outcome. The runner, job and cache filters choose only which runs are timed.
-    in_workflow = lambda r: (workflow_matches(r, a.workflow) and (not a.event or r.get("event") == a.event)
-                             and on_base(r, a.base))
+    in_workflow = lambda r: workflow_matches(r, a.workflow) and target(r)
     finished = lambda rs: [r for r in rs if in_workflow(r) and r.get("conclusion") not in (None, "skipped", "neutral")]
     cache = load_cache_state(a)
     # The selection the label and routing checks read: every run of the workflow, event and
