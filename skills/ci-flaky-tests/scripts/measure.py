@@ -2781,7 +2781,11 @@ def cmd_flaky(a):
         return wf, (ev,) + (tuple(r.get("pull_request_bases") or []) or ("base unknown",) + pr_of(r))
     if not os.path.isdir(a.reports):
         die("%s isn't a folder" % a.reports)
-    reports, empty, not_junit, txt_names, junit_names, attempt_info = {}, [], [], set(), set(), {}
+    reports, empty, not_junit, txt_names, junit_names, reported = {}, [], [], set(), set(), {}
+    # A rerun can start after the listing was saved. The jobs and the
+    # top-level attempt folders can each show a later attempt.
+    last = {r["id"]: max([r.get("run_attempt") or 1] + [j.get("run_attempt") or 1 for j in r.get("jobs", [])])
+            for r in runs}
     identities = {}
     for d in sorted(os.listdir(a.reports)):
         folder = os.path.join(a.reports, d)
@@ -2795,8 +2799,8 @@ def cmd_flaky(a):
         wf_ = line_of(by_id[int(d)])[0]
         got = failed_tests(folder, wf_, identities, a.short)
         if got is not None:
-            # Attempts with a report read, and attempt folders, for the complete-rerun list.
-            attempt_info[int(d)] = (set(got[5]), got[6])
+            reported[int(d)] = set(got[5])
+            last[int(d)] = max([last[int(d)]] + list(got[6]))
         if got is None or (not got[0] and not got[1] and got[2]):
             empty.append(d)
             not_junit += [os.path.join(d, x) for x in (got or ([], [], []))[2]]
@@ -2823,17 +2827,11 @@ def cmd_flaky(a):
         def state(r):
             if r["id"] in fail_set:
                 return "fail"
-            if r["id"] in reports:
-                # A pass separates, except in a rerun: there the report read may be the
-                # passing attempt's alone. A run that failed on another test, in one attempt,
-                # shows this one passing all the same.
-                if t in reports[r["id"]][1] and (r.get("run_attempt") or 1) == 1:
-                    return "pass"
-                # A run with a failure whose reports don't show this test either way (another
-                # suite's report, an empty failed.txt) might have failed it: unknown.
-                return "unread" if run_failed(r) else "none"
-            # A run with a failed attempt whose reports weren't read might have failed the test,
-            # even if a rerun passed; a run with no failure and none read is no evidence.
+            if last[r["id"]] > 1:
+                return "unread"  # the passing attempt's report may have replaced a failure
+            if r["id"] in reports and t in reports[r["id"]][1]:
+                return "pass"  # even when another test failed in this single attempt
+            # A failed run with no report of this test might have failed it.
             return "unread" if run_failed(r) else "none"
         # Between two passes of the test, a stretch whose failures and unread failed runs are
         # all one owner's stands alone.
@@ -2875,13 +2873,9 @@ def cmd_flaky(a):
     several = sorted((b, sorted(n)) for b, n in reused.items() if len(n) > 1)
     # Reruns whose folder holds a report for every attempt: their passes aren't counted (a lost
     # or merged report can't be told apart), but a person can read them.
-    # Listed as a rerun (so its pass isn't counted); its attempts are the latest its listing,
-    # its saved jobs or its attempt folders show, and each must have a report read.
-    last = lambda r, dirs: max([r.get("run_attempt") or 1] + [j.get("run_attempt") or 1 for j in r.get("jobs", [])]
-                               + list(dirs))
     # (Checked by count first: a folder named like attempt-202611241200 is no attempt to list.)
-    complete = sorted(rid for rid, (got_, dirs) in attempt_info.items() if (by_id[rid].get("run_attempt") or 1) > 1
-                      and last(by_id[rid], dirs) <= len(got_) and set(range(1, last(by_id[rid], dirs) + 1)) <= got_)
+    complete = sorted(rid for rid, attempts in reported.items() if 1 < last[rid] <= len(attempts)
+                      and set(range(1, last[rid] + 1)) <= attempts)
     # A failed.txt name no JUnit report shows (a file at the run's root beside reports in a
     # leg's folder, a name spelled otherwise): its failures can't meet a pass of the same test.
     # Per workflow: a JUnit report of another workflow says nothing about these names.

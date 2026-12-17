@@ -3714,6 +3714,30 @@ for folders, listed in (({"attempt-1/a/r.xml": _rep("p"), "attempt-2/a/r.xml": _
             or (got.get("reruns_with_every_attempts_report") == [rows[2]["id"]]) != listed:
         bad.append("flaky #38: a rerun with attempt folders %s: %r" % (sorted(folders), got or r.stderr))
 
+# A run listing saved before a rerun still says attempt 1. Its later jobs or
+# top-level attempt folders can show the retry, but a folder inside an artifact can't.
+for evidence, alone in (("jobs", 0), ("folders", 0), ("both reports", 0), ("nested", 3)):
+    rows = [_fr(i, i + 1, i % 2 == 0) for i in range(7)]
+    reps = {}
+    for x in rows:
+        if x["conclusion"] == "failure":
+            files = {"linux/r.xml": _rep("f")}
+        elif evidence == "jobs":
+            x["jobs"].append(dict(x["jobs"][0], id=x["id"] + 1, run_attempt=2))
+            files = {"linux/r.xml": _rep("p")}
+        elif evidence == "nested":
+            files = {"linux/attempt-2/r.xml": _rep("p")}
+        else:
+            files = {"attempt-2/linux/r.xml": _rep("p")}
+            if evidence == "both reports":
+                files["attempt-1/linux/r.xml"] = _rep("p")
+        reps[x["id"]] = files
+    got, r = _flaky_rows(rows, reps)
+    complete = [x["id"] for x in rows[::2]] if evidence == "both reports" else []
+    if (not got or got.get("reruns_with_every_attempts_report") != complete
+            or [(x["failed_runs"], x["alone_on_pull_requests"]) for x in got["tests"]] != [(3, alone)]):
+        bad.append("flaky: stale listing with %s: %r" % (evidence, got or r.stderr))
+
 # #35: two projects in one artifact, kept apart by a folder each, are two tests.
 rows = [_fr(0, 1, False)]
 got, r = _flaky_rows(rows, {rows[0]["id"]: {"linux/api/r.xml": _rep("f"), "linux/web/r.xml": _rep("f")}})
