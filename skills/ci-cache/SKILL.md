@@ -147,8 +147,11 @@ in `references/measuring.md`.
       executed, from cache, up to date), Bazel's process summary (its
       cache-hit counts against processes run), Turborepo's `Cached:` line,
       Nx's per-task cache marks. Then take a cacheable
-      task that ran again on an existing rerun of the same commit, and
-      compare its keys across the two runs, where the runs kept them. If
+      task that ran again: compare its keys across two runs on an existing
+      rerun of the same commit (volatile environment or timestamp inputs) or
+      across two commits where that task's own sources didn't change (an
+      over-broad key that pulls in unrelated files, as at Slack—a rerun of
+      one commit alone won't show that). If
       the keys differ, find the input that differs by its hashes, where
       the runs recorded them (Gradle's `-Dorg.gradle.caching.debug=true`,
       Turborepo summaries, Bazel's execution logs, as each tool's docs
