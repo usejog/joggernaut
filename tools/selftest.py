@@ -204,6 +204,18 @@ with tempfile.TemporaryDirectory() as t:
     r = run([M, "tests", "--before", t + "/legs", "--after", t + "/one"])
     if r.returncode == 0:
         bad.append("tests: a lost matrix leg passed")
+    # Only a shard marker on its own loses its number. "group" can be the
+    # end of a project name, and a worker name can continue after the digits.
+    for i, (old, new, kept) in enumerate((("workgroup-1", "workgroup-2", False),
+                                         ("worker12pool", "worker34pool", False),
+                                         ("linux_shard-1-of-4", "linux_shard-3-of-8", True),
+                                         ("test-node-index_1", "test-node-index_2", True))):
+        b, a = t + "/b%d" % i, t + "/a%d" % i
+        report(b + "/" + old, names)
+        report(a + "/" + new, names)
+        r = run([M, "tests", "--before", b, "--after", a])
+        if r.returncode != (0 if kept else 1) or (not kept and "stopped running:" not in r.stdout):
+            bad.append("tests: report moved from %s to %s: %s%s" % (old, new, r.stdout, r.stderr))
 # Unit checks on the parts with no recorded sample.
 import importlib.util
 spec = importlib.util.spec_from_file_location("measure", M)
@@ -2672,6 +2684,12 @@ for i in range(7):
 got, r = _flaky_rows(rows, reps, "--short")
 if not got or any(x["alone_on_pull_requests"] for x in got["tests"]):
     bad.append("flaky --short: a pass in another leg separated failures: %r\n%s" % (got, r.stderr))
+# A word ending in "group" isn't a shard marker, even under --short.
+reps = {x["id"]: ({"workgroup-1/r.xml": _rep("p")} if i % 2 == 0 else {"workgroup-2/failed.txt": "T\n"})
+        for i, x in enumerate(rows)}
+got, r = _flaky_rows(rows, reps, "--short")
+if not got or [(x["test"], x["alone_on_pull_requests"]) for x in got["tests"]] != [("workgroup-2::T", 0)]:
+    bad.append("flaky: one workgroup's passes separated another's failures: %r" % (got or r.stderr))
 # failed.txt in a shard folder matches its JUnit test (both shard-blanked); a failed.txt at the
 # run's root beside a leg's reports is named as matching nothing.
 rows, reps = [], {}

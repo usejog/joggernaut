@@ -2379,8 +2379,10 @@ def local(tag):
 
 # Shard numbers are blanked so re-sharding keeps a test's id; platform and runtime
 # names (linux, windows, py312, node-20) are kept, so a test that moved legs shows.
-SHARD = re.compile(r"((?:shard|part|chunk|split|slice|group|batch|worker|index|node-index)[-_ ]?)\d+(?:[-_ ]?of[-_ ]?\d+)?",
-                   re.I)
+# Match a whole marker, not "group-1" in "workgroup-1". Underscores, like
+# hyphens, can separate markers; leave the trailing separator for the next one.
+SHARD = re.compile(r"((?:^|[\W_])(?:shard|part|chunk|split|slice|group|batch|worker|index|node-index)[-_ ]?)"
+                   r"\d+(?:[-_ ]?of[-_ ]?\d+)?(?=$|[\W_])", re.I)
 NOT_RUN = {"notrun", "skipped", "suppressed", "disabled", "ignored", "pending"}
 FAILED_TAGS = {"failure", "error", "flakyFailure", "flakyError", "rerunFailure", "rerunError"}
 FAILED_WORDS = {"failed", "failure", "fail", "error", "errored", "broken"}
