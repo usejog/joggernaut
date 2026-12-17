@@ -1511,6 +1511,35 @@ def _save_dir(folder, recs, slurp_every=2):
             f.write(json.dumps(pages) if i % slurp_every == 0 else "".join(json.dumps(x) for x in pages))
 
 
+with tempfile.TemporaryDirectory() as t:
+    # Joined histories must not give a run two votes in the median or bill it
+    # twice. Even disagreeing snapshots share a single report folder in flaky.
+    row = _run(7, [_job("test", 0, 1, 90)], 0)
+    os.makedirs(t + "/reports/%d" % row["id"])
+    open(t + "/reports/%d/failed.txt" % row["id"], "w").write("test_cart\n")
+    for second in (row, dict(row, conclusion="failure")):
+        differential.write(t + "/runs.jsonl", [row, second])
+        for flags in (["split"], ["flaky", "--reports", t + "/reports"]):
+            r = run([M] + flags + ["--in", t + "/runs.jsonl", "--json"])
+            if r.returncode != 2 or str(row["id"]) not in r.stderr or "repeats" not in r.stderr:
+                bad.append("%s: repeated run id read as two runs\n%s" % (flags[0], r.stderr))
+
+    # Overlapping saved API pages are normal. Only disagreeing copies must stop.
+    _save_dir(t + "/saved", [row])
+    raw, jobs = _raw(row)
+    for item, field, reason in ((raw, "workflow_runs", None), (jobs[0], "jobs", None),
+                                (dict(raw, conclusion="failure"), "workflow_runs", "run"),
+                                (dict(jobs[0], conclusion="failure"), "jobs", "job")):
+        with open(t + "/saved/extra.json", "w") as f:
+            json.dump({"total_count": 1, field: [item]}, f)
+        r = run([M, "split", "--runs-dir", t + "/saved", "--json"])
+        if reason:
+            if r.returncode != 2 or "%s %d" % (reason, item["id"]) not in r.stderr:
+                bad.append("split --runs-dir: conflicting copies of a %s passed\n%s" % (reason, r.stderr))
+        elif r.returncode != 0 or json.loads(r.stdout)["runner_minutes"]["success"] != 2:
+            bad.append("split --runs-dir: an identical page should count once\n" + r.stderr)
+
+
 NO_PROCESS = r"""
 import sys, runpy
 BANNED = ("subprocess.Popen", "os.system", "os.posix_spawn", "os.fork", "os.exec", "os.spawn", "os.forkpty")

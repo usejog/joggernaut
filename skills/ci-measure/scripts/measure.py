@@ -347,10 +347,14 @@ def read_runs(path, saved_ok=True, need_jobs=True):
 
 
 def checked(path, runs):
+    seen = set()
     for r in runs:
         why = shape_problem(r)
         if why:
             die("%s: run %s %s; give a file fetch wrote" % (path, r.get("id") if isinstance(r, dict) else "?", why))
+        if r["id"] in seen:
+            die("%s repeats a run id (%d); join only histories that don't overlap" % (path, r["id"]))
+        seen.add(r["id"])
     return runs
 
 
@@ -374,6 +378,14 @@ def runs_from_dir(path, need_jobs=True):
     Files are told apart by what they hold, not by name. For description only (split,
     flaky): a run that can't be read whole is left out and named, as fetch does; more than
     one in 20 stops it. No process is started."""
+    def keep(index, item, kind):
+        # Saved pages can overlap. Don't let file order decide whether a
+        # run passed or which attempt's jobs its listing describes.
+        if not isinstance(item, dict) or type(item.get("id")) is not int:
+            die("%s: a %s without a numeric id; save the pages again" % (path, kind))
+        if index.setdefault(item["id"], item) != item:
+            die("%s: copies of %s %d disagree; save the pages again" % (path, kind, item["id"]))
+
     if not os.path.isdir(path):
         die("%s isn't a folder" % path)
     files = sorted(os.path.join(root, f) for root, _, fs in os.walk(path) for f in fs if f.endswith(".json"))
@@ -392,7 +404,7 @@ def runs_from_dir(path, need_jobs=True):
         for v in flat:
             if isinstance(v, dict) and "workflow_runs" in v:
                 for r in v["workflow_runs"]:
-                    runs[r["id"]] = r
+                    keep(runs, r, "run")
                     listed.add(r["id"])
                 total = max(total or 0, v.get("total_count") or 0)
             elif isinstance(v, dict) and "jobs" in v:
@@ -406,7 +418,7 @@ def runs_from_dir(path, need_jobs=True):
                 for j in v["jobs"]:
                     if not isinstance(j, dict) or "run_id" not in j or "id" not in j:
                         die("%s: a job without run_id or id; save each answer as gh api prints it" % f)
-                    jobs.setdefault(j["run_id"], {})[j["id"]] = j
+                    keep(jobs.setdefault(j["run_id"], {}), j, "job")
                     job_total[j["run_id"]] = max(job_total.get(j["run_id"], 0), v.get("total_count") or 0)
             else:
                 die("%s holds something other than a run listing or a jobs page" % f)
@@ -1749,10 +1761,6 @@ def cmd_compare(a):
                 " finished (read while slow runs were going, it holds the fast ones); fetch each side"
                 " with --created START..END once that window has ended" % side)
         windows[side] = sorted({r["fetch_window"] for r in rs}) if all("fetch_window" in r for r in rs) else None
-    for side, rs in (("before", rb), ("after", ra)):
-        ids = [r["id"] for r in rs]
-        if len(ids) != len(set(ids)):
-            die("the %s file repeats a run id" % side)
     if a.min_runs < MIN_RUNS:
         die("--min-runs can't go below %d: with fewer runs a side, a 95%% interval can"
             " hardly or never rule out no change" % MIN_RUNS)

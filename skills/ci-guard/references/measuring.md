@@ -30,7 +30,10 @@ gh api --method GET --paginate --slurp repos/OWNER/NAME/actions/runs/RUN_ID/jobs
 MEASURE split --runs-dir .joggernaut/saved
 ```
 
-Files are told apart by what they hold, so names don't matter. A run with
+Files are told apart by what they hold, so names don't matter. Overlapping
+pages count a run or job once; if copies disagree, save the pages again.
+When joining JSONL files from `fetch`, keep one row per run: `split`,
+`flaky` and `compare` refuse a repeated run id. A run with
 no jobs saved, fewer jobs than its pages' count, or only its latest
 attempt's jobs is left out and named; more than one in 20 stops it. This is
 for describing runs. `compare` refuses a folder: a saved listing can't show
