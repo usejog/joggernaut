@@ -854,6 +854,28 @@ r = two_reports('<testsuites><testsuite name="orders"><testsuite name="s"><testc
 if r.returncode == 0:
     bad.append("tests: a test under a renamed outer suite passed for the old one\n" + r.stdout)
 
+# Two projects share a suite name. A nearer file on the child suite or
+# case must not hide which project lost the test or started failing it.
+def project_case(project, outcome="", error=""):
+    return ('<testsuite name="project" file="%s.xml"><testsuite name="unit" file="cart.py">%s'
+            '<testcase name="total">%s</testcase></testsuite></testsuite>' % (project, error, outcome))
+
+
+api_case, web_case = project_case("api"), project_case("web")
+for before, after, message in (
+        (api_case + web_case, web_case + web_case, "stopped running:"),
+        (project_case("api", "<failure/>") + web_case, api_case + project_case("web", "<failure/>"), "new failure:"),
+        (project_case("api", "<flakyError/>") + web_case, api_case + project_case("web", "<flakyError/>"), "retry"),
+        (project_case("api", error="<error/>") + web_case, api_case + project_case("web", error="<error/>"), "new suite error:"),
+        ('<testsuite file="api.xml"><testcase name="total" file="cart.py"/></testsuite>',
+         '<testsuite file="web.xml"><testcase name="total" file="cart.py"/></testsuite>', "stopped running:"),
+        (api_case + web_case, web_case + api_case, "tests kept")):
+    r = two_reports("<testsuites>%s</testsuites>" % before, "<testsuites>%s</testsuites>" % after)
+    if (r.returncode != (0 if message == "tests kept" else 1) or message not in r.stdout
+            or (r.returncode == 1 and ("api.xml" if message == "stopped running:" else "web.xml") not in r.stdout)):
+        bad.append("tests: lost the parent suite's file (%s)\n%s%s" % (message, r.stdout, r.stderr))
+
+
 # A merged report can hold the same suite, class and case under two different projects.
 def grouped_case(group, outcome="", report_error=""):
     return ('<testsuites %s>%s<testsuite name="unit"><testcase classname="Cart" name="total">%s</testcase>'
@@ -2619,6 +2641,14 @@ for x in rows:
 got, r = _flaky_rows(rows, reps)
 if not got or len(got["tests"]) != 1 or got["tests"][0]["alone_on_pull_requests"] != 0:
     bad.append("flaky: a group in another workflow counted against a suite\n" + r.stdout + r.stderr)
+
+# The same inner file under a different project isn't a pass of the failing test.
+rows = [_fr(i, i + 1, i % 2 == 0) for i in range(7)]
+reps = {x["id"]: {"r.xml": api_case if x["conclusion"] == "success" else project_case("web", "<failure/>")}
+        for x in rows}
+got, r = _flaky_rows(rows, reps)
+if not got or len(got["tests"]) != 1 or got["tests"][0]["alone_on_pull_requests"] != 0:
+    bad.append("flaky: another project's passes separated failures of the same file: %r" % (got or r.stderr))
 
 # --short over every report: T of Unit passing and T of Integration failing, in separate reports,
 # can't be matched by the short name.

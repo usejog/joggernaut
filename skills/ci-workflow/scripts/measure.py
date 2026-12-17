@@ -2435,6 +2435,12 @@ def junit_results(path):
         # An unnamed group and one literally called "testsuites" can share a file.
         return [local(e.tag), e.get("name") or "", e.get("file") or ""]
 
+    def suite_names(chain, file_):
+        # Keep the usual short name when the case already names the suite's
+        # file. A different file higher up can identify a separate project.
+        return [name if tag == "testsuite" and (not f or f == file_) else [tag, name, f]
+                for tag, name, f in chain]
+
     def add_error(where, suites, file_, kind, element):
         # Use the message, else the whole text (a traceback can end with a note). Blank
         # addresses and numbers; keep only a digest since the message can hold a secret.
@@ -2456,18 +2462,19 @@ def junit_results(path):
         suites = [e for e in root.iter() if local(e.tag) == "testsuite"] or [root]
         for suite in suites:
           # The suite's whole nesting, outermost first, and the nearest file a suite names.
-          suite_path, suite_file, e = [], "", suite
+          chain, suite_file, e = [], "", suite
           while e is not None:
               tag = local(e.tag)
               if tag == "testsuite":
-                  suite_path.append(e.get("name") or "")
+                  chain.append(container(e))
                   suite_file = suite_file or e.get("file") or ""
               elif tag == "testsuites" and (e.get("name") or e.get("file")):
                   # A merged report can group projects here. Keep the group distinct from
                   # a suite of the same name, but ignore an anonymous wrapper.
-                  suite_path.append(container(e))
+                  chain.append(container(e))
               e = parent.get(e)
-          suite_path.reverse()
+          chain.reverse()
+          suite_path = suite_names(chain, suite_file)
           # Errors on the suite itself are counted apart from tests (they aren't tests that ran),
           # by kind and message, so one replacing another of the same type (a cleanup error for
           # a collection error) shows; numbers in the message (times, ids) are blanked.
@@ -2477,17 +2484,18 @@ def junit_results(path):
           for tc in [c for c in suite if local(c.tag) == "testcase"]:
             cases += 1
             out = case_outcome(tc)
+            file_ = tc.get("file") or suite_file
+            path_ = suite_names(chain, file_) if file_ != suite_file else suite_path
+            case = [where, path_, tc.get("classname") or "", file_, tc.get("name") or ""]
             # Retry history (Surefire's <flakyFailure>, <rerunError> and the like) is kept per
             # test: the final outcome decides pass or fail, and more retries count as a failure.
             retried = sum(1 for g in tc if local(g.tag) in RETRY_TAGS)
             if retried:
-                rk = json.dumps([where, suite_path, tc.get("classname") or "", tc.get("file") or suite_file or "",
-                                 tc.get("name") or "", "(retried)"])
+                rk = json.dumps(case + ["(retried)"])
                 errs[rk] = errs.get(rk, 0) + retried
             if out in ("passed", "failed"):
                 executed[0] += 1
-            add([where, suite_path, tc.get("classname") or "", tc.get("file") or suite_file or "",
-                 tc.get("name") or ""], out)
+            add(case, out)
         if not cases:
             die("no test cases in %s; is it a JUnit report?" % f)
         # Every container's declared totals, the root and nested <testsuites> included. Per
