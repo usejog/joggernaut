@@ -2211,9 +2211,19 @@ def cmd_compare(a):
     # As for job sets, --end is on the run's clock: a step in another job can move this end.
     own_only = a.job and not a.end
     timed_jobs = lambda r, j: [j] if own_only else [x for x in latest_jobs(r) if executed(x)]
-    steps_of = lambda r, j: tuple(sorted((x.get("name") or "", tuple(
-        s_.get("name") or "" for s_ in x.get("steps") or [] if s_.get("conclusion") not in (None, "skipped")))
-        for x in timed_jobs(r, j)))
+
+    def ran_steps(job):
+        # Number namesakes before dropping skips, as in step_times: two steps
+        # both called "Test" can run different suites under opposite conditions.
+        seen = {}
+        for step in job.get("steps", []):
+            name = step.get("name") or ""
+            seen[name] = seen.get(name, 0) + 1
+            if step.get("conclusion") not in (None, "skipped"):
+                yield name, seen[name]
+
+    def steps_of(r, j):
+        return tuple(sorted((x.get("name") or "", tuple(ran_steps(x))) for x in timed_jobs(r, j)))
 
     def tests_of(r, j):
         folder = os.path.join(a.tests, str(r["id"]))

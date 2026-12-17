@@ -187,7 +187,9 @@ verdict ends in `_work_differs`. The same check runs on steps, always: when
 the timed jobs didn't all run the same steps (an `if:` on a step, such as a
 site build on some paths; the run file records each step's conclusion), the
 verdict ends in `_work_differs`, and `work_sets` gives the count of sets a
-side. Where a side holds more than one set, a median moves with the mix:
+side. Steps with the same name are numbered in job order, skips included:
+running the first `Test` step isn't running the second. Where a side holds
+more than one set, a median moves with the mix:
 compare runs that did the same work, or report the timings as unverified;
 don't build files that drop rows (the failure rate must read every run).
 Where each side holds one set but not the same one, the work changed

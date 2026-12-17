@@ -3824,6 +3824,28 @@ with tempfile.TemporaryDirectory() as t:
     if v.get("verdict_code") != "faster" or v2.get("verdict_code") != "faster_work_differs" \
             or v2.get("work_sets", {}).get("steps") != [1, 2] or "differ between the sides" in v2.get("verdict", ""):
         bad.append("compare #36: a step skipped in one timed run: %r %r" % (v.get("verdict_code"), v2))
+    # Two conditional steps are both named Test. Switching from the first (full suite)
+    # to the second (smoke tests) leaves the same list of names after dropping skips.
+    def conditional(rows, run_second):
+        for i, x in enumerate(rows):
+            x["jobs"][0]["steps"] = [
+                {"name": "Test", "conclusion": "success" if second == (i in run_second) else "skipped"}
+                for second in (False, True)]
+        return rows
+    full = conditional(side(300, 100), set())
+    for switched, sets_, want in ((set(), [1, 1], "faster"), ({2}, [1, 2], "faster_work_differs"),
+                                  (set(range(6)), [1, 1], "faster_work_differs")):
+        smoke = conditional(side(400, 50), switched)
+        for flags in ((), ("--job", "test"), ("--job", "test", "--end")):
+            v, r = _cmp(t, full, smoke, *flags)
+            if v.get("reading_code", v.get("verdict_code")) != want or v.get("work_sets", {}).get("steps") != sets_:
+                bad.append("compare %s: ran the other Test step in %s: %s" % (flags, switched, v.get("verdict") or r.stderr))
+    docs_skipped = conditional(side(400, 50), set(range(6)))
+    for x in docs_skipped:
+        x["jobs"][0]["steps"][0]["name"] = "optional docs"
+    v, r = _cmp(t, full, docs_skipped)
+    if v.get("verdict_code") != "faster":
+        bad.append("compare: a skipped step with another name moved Test: %s" % (v.get("verdict") or r.stderr))
     # Workload review: one set of steps a side but not the same (the change added or dropped a
     # step) is the workflow's diff to explain, as for jobs; with --job and over every job.
     def every_skips(rows):
