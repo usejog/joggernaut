@@ -3755,6 +3755,27 @@ for case in sorted(glob.glob(E + "/ci-*/")):
     finally:
         shutil.rmtree(work)
 
+# ci-workflow's checker counts job keys at whatever indentation the workflow uses.
+work = tempfile.mkdtemp(prefix="joggernaut-selftest-")
+try:
+    shutil.copytree(E + "/ci-workflow/repo", work, dirs_exist_ok=True)
+    wf_path = os.path.join(work, ".github/workflows/ci.yml")
+    lines = open(wf_path).read().splitlines()
+    out, after_jobs = [], False
+    for line in lines:
+        if line.strip() == "jobs:":
+            after_jobs = True
+            out.append(line)
+        else:
+            out.append(("  " + line) if after_jobs and line.strip() else line)
+    open(wf_path, "w").write("\n".join(out) + "\n")
+    open(os.path.join(work, "PR.md"), "w").write("x\n")
+    r = run([E + "/ci-workflow/check.py", work])
+    if r.returncode == 0 or "still 8 jobs" not in r.stdout:
+        bad.append("ci-workflow check missed jobs indented four spaces: %s%s" % (r.stdout, r.stderr))
+finally:
+    shutil.rmtree(work)
+
 # compare, #46 review: a downstream --ran gate (it runs only when test passed) must not hide
 # the runners only failed tests used. Every run of each file is read for labels, as before.
 def _gate_run(rid, t, lab, ok, took):

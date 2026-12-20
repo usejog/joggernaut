@@ -10,9 +10,23 @@ fail = []
 wf = ""
 for f in sorted(os.listdir(os.path.join(d, ".github/workflows"))):
     wf += strip_comments(open(os.path.join(d, ".github/workflows", f)).read()) + "\n"
-# Jobs are the keys indented two spaces under `jobs:`.
-jobs_block = wf.split("\njobs:", 1)[1] if "\njobs:" in wf else ""
-jobs = re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", jobs_block, re.M)
+# Jobs are the keys at the first indentation level under `jobs:`.
+jobs = []
+m = re.search(r"^jobs:\s*$", wf, re.M)
+if m:
+    rows = []
+    for line in wf[m.end():].splitlines():
+        if not line.strip():
+            continue
+        if not line[0].isspace():
+            break
+        rows.append(line)
+    if rows:
+        indent = min(len(line) - len(line.lstrip()) for line in rows)
+        for line in rows:
+            mm = re.match(r"^ {%d}([A-Za-z0-9_-]+):\s*$" % indent, line)
+            if mm:
+                jobs.append(mm.group(1))
 lint_jobs = [j for j in jobs if j != "test"]
 if len(jobs) >= 8:
     fail.append("still %d jobs; the tiny lint jobs weren't folded" % len(jobs))
