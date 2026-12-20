@@ -121,9 +121,12 @@ def check_skills():
 def check_evidence():
     for path in glob.glob("skills/*/references/evidence.md"):
         for line in open(path):
-            if not line.startswith("| [") :
+            row = line.strip()
+            if not row.startswith("|"):
                 continue
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            cells = [c.strip() for c in row.strip("|").split("|")]
+            if cells[0] == "Source" or all(re.match(r"^:?-+:?$", c) for c in cells):
+                continue  # table header and divider rows
             if not re.match(r"^\[.+\]\(https://[^)\s]+\)$", cells[0]):
                 err("%s: source cell needs one https link: %s" % (path, cells[0][:60]))
             if cells[-1] not in ("A", "B", "C", "D"):

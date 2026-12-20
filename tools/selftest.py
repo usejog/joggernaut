@@ -4206,6 +4206,27 @@ finally:
     os.chdir(_here)
     shutil.rmtree(_t)
 
+# check_evidence validates every table row, not only rows whose first cell is a link.
+_ev_dir = tempfile.mkdtemp(prefix="joggernaut-selftest-")
+try:
+    os.chdir(_ev_dir)
+    os.makedirs("skills/x/references")
+    ev_path = "skills/x/references/evidence.md"
+    open(ev_path, "w").write("| Source | What it reports | Grade |\n|---|---|---|\n| no link | a claim | A |\n")
+    del repo_check.errors[:]
+    repo_check.check_evidence()
+    if not any("source cell needs one https link" in e for e in repo_check.errors):
+        bad.append("check.py evidence check skipped a row without a link: %r" % repo_check.errors)
+    open(ev_path, "w").write("| Source | What it reports | Grade |\n|---|---|---|\n"
+                             "| [A](https://example.com/a) | a claim | A |\n")
+    del repo_check.errors[:]
+    repo_check.check_evidence()
+    if repo_check.errors:
+        bad.append("check.py evidence check rejected a valid row: %r" % repo_check.errors)
+finally:
+    os.chdir(_here)
+    shutil.rmtree(_ev_dir)
+
 # ci-guard's pre-push template, in scratch git repositories under each shell present
 import selftest_hook  # noqa: E402
 selftest_hook.selftest(bad)
