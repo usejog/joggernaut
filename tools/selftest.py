@@ -475,6 +475,14 @@ with tempfile.TemporaryDirectory() as t:
     r = run([M, "compare", "--before", t + "/sb", "--after", t + "/early", "--label", "ubuntu-latest", "--json"])
     if (json.loads(r.stdout) if r.returncode == 0 else {}).get("verdict_code") != "not_valid":
         bad.append("compare: startup failures dropped out of the count under --label\n" + r.stdout + r.stderr)
+    # A run waiting for approval (action_required) has not run or failed its tests.
+    fake_runs(t + "/fast", [100, 101, 102, 103, 104], 7800)
+    fast = [json.loads(l) for l in open(t + "/fast") if l.strip()]
+    pending = dict(fast[0], id=7899, conclusion="action_required", jobs=[])
+    open(t + "/fast", "w").write("".join(json.dumps(x) + "\n" for x in fast + [pending]))
+    v = verdict(t + "/sb", t + "/fast")
+    if (v.get("verdict_code"), v.get("failed_after"), v.get("cancelled_after")) != ("faster", [0, 5], [0, 5]):
+        bad.append("compare: a run awaiting approval was counted as failed: %r" % v.get("verdict"))
     # The failure check reads every run of the workflow: a cache filter can't drop startup
     # failures that never reached the cache, and a failure before doesn't buy a clean "faster".
     json.dump({str(x["id"]): "hit" for x in started + [json.loads(l) for l in open(t + "/sb") if l.strip()]},

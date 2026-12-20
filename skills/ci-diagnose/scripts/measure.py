@@ -1594,11 +1594,17 @@ def on_runner(r, a):
 
 
 FAILED = ("failure", "timed_out", "startup_failure")
+# Conclusions of runs that never supplied test results: skipped or neutral runs, and a
+# run waiting for approval. They are neither failures nor finished runs in any rate.
+DID_NOT_RUN = (None, "skipped", "neutral", "action_required")
 
 
 def run_failed(r):
     """For the failure check, whatever is timed: the run failed, any job in any attempt
-    failed, or it was rerun. A run cancelled after an attempt failed still failed."""
+    failed, or it was rerun. A run cancelled after an attempt failed still failed, and
+    a run waiting for approval never ran."""
+    if r.get("conclusion") == "action_required":
+        return False
     jobs_failed = any(j.get("conclusion") in FAILED for j in r.get("jobs", []))
     if r.get("conclusion") == "cancelled":
         return jobs_failed
@@ -1776,7 +1782,7 @@ def cmd_compare(a):
     # outcome. The runner, job and cache filters choose only which runs are timed.
     in_workflow = lambda r: (workflow_matches(r, a.workflow) and (not a.event or r.get("event") == a.event)
                              and on_base(r, a.base))
-    finished = lambda rs: [r for r in rs if in_workflow(r) and r.get("conclusion") not in (None, "skipped", "neutral")]
+    finished = lambda rs: [r for r in rs if in_workflow(r) and r.get("conclusion") not in DID_NOT_RUN]
     cache = load_cache_state(a)
     # The selection the label and routing checks read: every run of the workflow, event and
     # base, any outcome, and with --ran the runs where that job asked for a runner in some
@@ -1931,7 +1937,7 @@ def cmd_compare(a):
         # Every finished run except ones a newer push cancelled. A failed or rerun first
         # attempt counts as a failure even if the rerun passed.
         rs = [r for r in rs if in_workflow(r)]
-        done = [r for r in rs if r.get("conclusion") not in (None, "skipped", "neutral")
+        done = [r for r in rs if r.get("conclusion") not in DID_NOT_RUN
                 and (r.get("conclusion") != "cancelled" or run_failed(r))]
         bad = [r for r in done if run_failed(r)]
         return (len(bad), len(done))
@@ -2023,7 +2029,7 @@ def cmd_compare(a):
     # timings nor the failure rate. A change that gets slow runs cancelled can look faster.
     cancelled = lambda rs: (sum(1 for r in rs if in_workflow(r) and r.get("conclusion") == "cancelled"
                                 and not run_failed(r)),
-                            sum(1 for r in rs if in_workflow(r) and r.get("conclusion") not in (None, "skipped", "neutral")))
+                            sum(1 for r in rs if in_workflow(r) and r.get("conclusion") not in DID_NOT_RUN))
     res["cancelled_before"], res["cancelled_after"] = cancelled(rb), cancelled(ra)
     # Cancellations are checked in every workload on its own (each named job's runs, and the
     # runs where all ran); the first that rose beyond chance is the one reported.
@@ -2042,7 +2048,7 @@ def cmd_compare(a):
         # over the same runs as the failure rate.
         rs = [r for r in rs if in_workflow(r)]
         # Cancelled runs cost minutes too, and avoiding them is often the saving.
-        return [run_minutes(r) for r in rs if r.get("conclusion") not in (None, "skipped", "neutral")]
+        return [run_minutes(r) for r in rs if r.get("conclusion") not in DID_NOT_RUN]
 
     def per_day(rs, m):
         rs = [r for r in rs if in_workflow(r)]
@@ -2052,7 +2058,7 @@ def cmd_compare(a):
     mb, ma = minutes(rb), minutes(ra)
     res["runner_minutes_median_before"], res["runner_minutes_median_after"] = median(mb), median(ma)
     exact = lambda rs: [run_minutes(r, True) for r in rs if in_workflow(r)
-                        and r.get("conclusion") not in (None, "skipped", "neutral")]
+                        and r.get("conclusion") not in DID_NOT_RUN]
     res["runner_minutes_exact_median_before"] = median(exact(rb))
     res["runner_minutes_exact_median_after"] = median(exact(ra))
     res["runner_minutes_a_day_before"], res["runner_minutes_a_day_after"] = per_day(rb, mb), per_day(ra, ma)
