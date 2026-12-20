@@ -42,16 +42,23 @@ CHECK_TOOL = re.compile(
     r"gradle|mvn|bundle|rake|unittest|run-tests?)\b")
 
 
+FAILURE_HIDERS = (
+    re.compile(r"\|\|\s*(?:true\b|:|exit\s+0\b|return\s+0\b|(?:/usr)?/bin/true\b)"),
+    re.compile(r";\s*(?:true\b|:|exit\s+0\b)\s*(?:#.*)?$"),
+)
+
+
 def swallowed_failures(lines):
-    """`|| true` after a test, lint or build command hides its failure. After
-    `grep`, `git merge-base` and the like it is ordinary shell."""
+    """`|| true`, `|| exit 0` or `; true` after a test, lint or build command
+    hides its failure. After `grep`, `git merge-base` and the like it is
+    ordinary shell."""
     found = []
     stmt = ""
     for l in lines:
         s = l.strip()
         stmt = stmt + " " + s if (s.startswith("||") or stmt.endswith("\\")) else s
-        if re.search(r"\|\|\s*(true\b|:)", s) and CHECK_TOOL.search(stmt):
-            found.append("added || true after a check: " + stmt[:100])
+        if any(rx.search(s) for rx in FAILURE_HIDERS) and CHECK_TOOL.search(stmt):
+            found.append("added a failure-hiding suffix after a check: " + stmt[:100])
     return found
 
 

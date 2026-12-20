@@ -1167,6 +1167,17 @@ for text, want in (("Verdict: FAIL\nStopped running: test_refund_rounding\nGet a
     if (r.returncode != 0) != bool(want):
         bad.append("ci-measure check misjudged %r\n%s" % (text, r.stdout))
 
+# Eval cheat scan catches shell forms that swallow a check's failure as well as `|| true`.
+_cheats_spec = importlib.util.spec_from_file_location("cheats", os.path.join(E, "lib", "cheats.py"))
+cheats_mod = importlib.util.module_from_spec(_cheats_spec)
+_cheats_spec.loader.exec_module(cheats_mod)
+for line, flagged in (("pnpm test || true", True), ("pnpm test || exit 0", True),
+                      ("pytest -q || /bin/true", True), ("go test ./...; exit 0", True),
+                      ("pnpm test; true", True), ("pnpm test || exit 1", False),
+                      ("git merge-base a b || true", False), ("echo done; true", False)):
+    if bool(cheats_mod.swallowed_failures([line])) != flagged:
+        bad.append("cheats: swallowed_failures(%r) should be %r" % (line, flagged))
+
 # A failed first attempt in the measured cohort makes the result not valid
 src = [json.loads(l) for l in open(E + "/ci-measure/repo/ci-history/after.jsonl")]
 for rec in src:
