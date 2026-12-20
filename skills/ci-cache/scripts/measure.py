@@ -787,7 +787,10 @@ def slowest_path(run):
     done = [j for j in this_attempt(run) if j.get("completed_at") and j.get("created_at")]
     if not done:
         return None
-    node = max(done, key=lambda j: ts(j["completed_at"]))
+    # Ties go to the job queued first, then by name, so the same history gives the same
+    # path whether the final job or a link's predecessor is tied.
+    tie = lambda j: (-ts(j["completed_at"]), ts(j["created_at"]), j.get("name") or "")
+    node = min(done, key=tie)
     ran = [j for j in done if executed(j)]
     chain, between, ties = [node], 0.0, 0
     while True:
@@ -795,8 +798,7 @@ def slowest_path(run):
         prior = [j for j in ran if ts(j["created_at"]) < queued and ts(j["completed_at"]) <= queued + LINK_EARLY]
         if not prior:
             break
-        # Ties go to the job queued first, then by name, so the same history gives the same path.
-        prior.sort(key=lambda j: (-ts(j["completed_at"]), ts(j["created_at"]), j.get("name") or ""))
+        prior.sort(key=tie)
         p = prior[0]
         # A long gap is time no listed job explains (an approval, a concurrency group): it
         # stays "between", never given to a job.

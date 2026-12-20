@@ -1292,6 +1292,12 @@ with tempfile.TemporaryDirectory() as t:
     names, parts, ties = chain_of([_job("b", 1, 3, 300), _job("a", 2, 4, 300), _job("gate", 300, 301, 310)])
     if names != ["b", "gate"] or ties != 1:
         bad.append("path_split: a tie should go to the job queued first and be counted: %r %r" % (names, ties))
+    # Two jobs finish together at the end: the tie rule must not depend on their list order.
+    tied = [_job("b", 1, 3, 300), _job("a", 2, 4, 300)]
+    first = [j["name"] for j in mm.path_split(_run(0, tied, 0))[0]]
+    reversed_ = [j["name"] for j in mm.path_split(_run(0, list(reversed(tied)), 0))[0]]
+    if first != ["b"] or reversed_ != first:
+        bad.append("path_split: the final job's tie depended on job order: %r %r" % (first, reversed_))
 
     # Mixed cohorts: 14 pushes skip the Python suite (about 2.5 min), 6 run it (about 16 min).
     # One median over all 20 is the fast group's, so the headline must be the group that
