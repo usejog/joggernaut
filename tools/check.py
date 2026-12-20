@@ -142,6 +142,7 @@ LEAKS = [
     (re.compile(r"\bxox[abp]-[A-Za-z0-9-]{10,}"), "a Slack token"),
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "a private key"),
     (re.compile(r"\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b"), "a private IP address"),
+    (re.compile(r"\b172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}\b"), "a private IP address"),
     (re.compile(r"\b192\.168\.\d{1,3}\.\d{1,3}\b"), "a private IP address"),
     (re.compile(r"\b[\w.+-]+@(?!example\.)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"), "an email address"),
     (re.compile(r"\b[\w-]+\.(internal|corp|lan)\b"), "an internal hostname"),

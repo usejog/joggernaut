@@ -4193,7 +4193,10 @@ try:
     os.chdir(_t)
     _before = len(bad)
     for text, flagged in (("Co-Authored-By: X <noreply@anthropic.com>\n", False),
-                          ("noreply@anthropic.com and bob" + "@gmail.com\n", True)):
+                          ("noreply@anthropic.com and bob" + "@gmail.com\n", True),
+                          ("host 172." + "16.0.5\n", True),
+                          ("host 172." + "31.255.1\n", True),
+                          ("version 172.32.0.1\n", False)):
         with open("f.md", "w") as f:
             f.write(text)
         del repo_check.errors[:]
