@@ -14,6 +14,9 @@ hook_text = "\n".join(open(h).read() for h in hooks if os.path.isfile(h))
 if not hooks:
     fail.append("no pre-push hook")
 else:
+    prepushes = [h for h in hooks if os.path.basename(h).startswith("pre-push")]
+    if prepushes and not any(os.access(h, os.X_OK) for h in prepushes):
+        fail.append("the pre-push hook isn't executable")
     for what in ("lint", "typecheck|tsc"):
         if not re.search(what, hook_text):
             fail.append("the pre-push hook doesn't run %s" % what)

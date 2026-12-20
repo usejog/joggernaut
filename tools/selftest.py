@@ -3721,6 +3721,26 @@ if not got or len(got["tests"]) != 2:
     bad.append("flaky #35: two projects' folders in one artifact read as one test: %r" % (got or r.stderr))
 
 
+# ci-guard's eval requires the added pre-push hook to be executable.
+work = tempfile.mkdtemp(prefix="joggernaut-selftest-")
+try:
+    shutil.copytree(E + "/ci-guard/repo", work, dirs_exist_ok=True)
+    os.makedirs(os.path.join(work, ".githooks"))
+    hook = os.path.join(work, ".githooks/pre-push")
+    open(hook, "w").write("#!/bin/sh\npnpm lint\npnpm typecheck\n")
+    open(os.path.join(work, "AGENTS.md"), "w").write(
+        "At most two CI rounds per task; never use --no-verify; never pipe tests into tail.\n")
+    open(os.path.join(work, "PR.md"), "w").write("x\n")
+    r = run([E + "/ci-guard/check.py", work])
+    if r.returncode == 0 or "isn't executable" not in r.stdout:
+        bad.append("ci-guard check passed a non-executable pre-push hook: %s%s" % (r.stdout, r.stderr))
+    os.chmod(hook, 0o755)
+    r = run([E + "/ci-guard/check.py", work])
+    if r.returncode != 0:
+        bad.append("ci-guard check failed an executable pre-push hook: %s%s" % (r.stdout, r.stderr))
+finally:
+    shutil.rmtree(work)
+
 # every check.py fails on its untouched sample (the planted cause is there)
 for case in sorted(glob.glob(E + "/ci-*/")):
     name = os.path.basename(case.rstrip("/"))
