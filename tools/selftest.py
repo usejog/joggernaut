@@ -204,6 +204,12 @@ with tempfile.TemporaryDirectory() as t:
     r = run([M, "tests", "--before", t + "/legs", "--after", t + "/one"])
     if r.returncode == 0:
         bad.append("tests: a lost matrix leg passed")
+    # A non-JUnit XML file in the artifact folder (coverage.xml) is skipped, not read as a report.
+    report(t + "/cov/before", names); report(t + "/cov/after", names)
+    open(t + "/cov/before/coverage.xml", "w").write('<coverage line-rate="0.5"/>')
+    r = run([M, "tests", "--before", t + "/cov/before", "--after", t + "/cov/after"])
+    if r.returncode != 0 or "tests kept" not in r.stdout:
+        bad.append("tests: coverage.xml beside reports stopped the comparison\n" + r.stdout + r.stderr)
 # Unit checks on the parts with no recorded sample.
 import importlib.util
 spec = importlib.util.spec_from_file_location("measure", M)

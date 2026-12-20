@@ -2449,6 +2449,9 @@ def junit_results(path):
             root = ET.parse(f).getroot()
         except ET.ParseError:
             die("not JUnit XML: %s" % f)
+        if (local(root.tag) not in ("testsuite", "testsuites")
+                or not any(local(e.tag) == "testcase" for e in root.iter())):
+            continue  # XML that isn't JUnit (coverage.xml, say) is not a test report
         where = os.path.relpath(f, path) if os.path.isdir(path) else ""
         where = SHARD.sub(lambda m: m.group(1) + "#", re.sub(r"\.xml$", "", where))
         cases = 0
