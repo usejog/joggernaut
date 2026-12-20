@@ -2950,15 +2950,16 @@ def cmd_flaky(a):
 # setup-java's, which names its cache: "on the maven-wrapper primary key".
 CACHE_OUTCOMES = [
     (re.compile(r"^\s*key:\s+\S", re.I), "requested"),
-    # setup-java names its cache first: "maven-wrapper cache restored from key". setup-uv says
+    # setup-java names its cache first: "maven-wrapper cache restored from key", and
+    # pnpm/action-setup says "Lockfile verification cache restored from key". setup-uv says
     # "cache restored from GitHub Actions cache with key" ("uv cache restored ..." before v8).
-    (re.compile(r"^\s*(\S+ )?(cache restored from key|restored from cache key"
+    (re.compile(r"^\s*(?:[\w./@-]+ )*?(?:cache restored from key|restored from cache key"
                 r"|cache restored from github actions cache with key)\b", re.I), "restore: hit"),
     # setup-node and setup-python name the package manager first: "npm cache is not found".
     # setup-uv: "No GitHub Actions cache found for key".
-    (re.compile(r"^\s*(\S+ )?(cache (is )?not found|no cache found"
+    (re.compile(r"^\s*(?:[\w./@-]+ )*?(?:cache (?:is )?not found|no cache found"
                 r"|no github actions cache found for key)\b", re.I), "restore: miss"),
-    (re.compile(r"^\s*cache hit occurred on (the )?(\S+ )?primary key [^,]*, not saving cache\.?\s*$", re.I),
+    (re.compile(r"^\s*cache hit occurred on (?:[^,]*? )?primary key [^,]*, not saving cache\.?\s*$", re.I),
      "save: skipped (exact hit)"),
     (re.compile(r"^\s*cache saved\b", re.I), "save: saved"),
     (re.compile(r"^\s*(failed to save|unable to reserve cache)\b", re.I), "save: failed"),

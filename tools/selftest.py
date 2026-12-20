@@ -1033,9 +1033,13 @@ for before, after, code in (
 code = ("import importlib.util,sys;s=importlib.util.spec_from_file_location('m',sys.argv[1]);m=importlib.util.module_from_spec(s);"
         "s.loader.exec_module(m);f=lambda l:[x for r,x in m.CACHE_OUTCOMES if r.search(l)][:1];"
         "print(f('Cache restored from key: x cache hit occurred on the primary key old, not saving cache.'));"
-        "print(f('Cache hit occurred on the maven-wrapper primary key deps-1, not saving cache.'))")
+        "print(f('Cache hit occurred on the maven-wrapper primary key deps-1, not saving cache.'));"
+        "print(f('Lockfile verification cache restored from key: pnpm-lockfile-1'));"
+        "print(f('Lockfile verification cache not found for input keys: pnpm-lockfile-1'));"
+        "print(f('Cache hit occurred on the Gradle build cache primary key deps-1, not saving cache.'))")
 r = run(["-c", code, M])
-if r.stdout.split("\n")[:2] != ["['restore: hit']", "['save: skipped (exact hit)']"]:
+if r.stdout.split("\n")[:5] != ["['restore: hit']", "['save: skipped (exact hit)']", "['restore: hit']",
+                                "['restore: miss']", "['save: skipped (exact hit)']"]:
     bad.append("cachelog: message patterns misread\n" + r.stdout + r.stderr)
 # cachelog: setup-uv's restore lines are labelled, each with its key's hash and no log text
 # ("cache restored ..." from v8 on, "uv cache restored ..." in v5 to v7)
