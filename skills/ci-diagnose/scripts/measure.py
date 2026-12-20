@@ -2509,7 +2509,8 @@ def junit_results(path):
             # under parents that name different files are different containers.
             chain, x = [], e
             while x is not None:
-                if local(x.tag) in ("testsuite", "testsuites"):
+                tag = local(x.tag)
+                if tag == "testsuite" or (tag == "testsuites" and (x.get("name") or x.get("file"))):
                     chain.append(container(x))
                 x = parent.get(x)
             path_ = chain[::-1]

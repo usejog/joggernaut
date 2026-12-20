@@ -1029,6 +1029,12 @@ for before, after, code in (
         bad.append("tests: report-level error messages compared incorrectly\n" + r.stdout + r.stderr)
     if "collection failed" in r.stdout + r.stderr:
         bad.append("tests: a report-level error message was printed")
+# An anonymous <testsuites> wrapper around a report is not part of its suite's identity.
+r = two_reports(
+    '<testsuites><testsuite name="s" failures="1"><testcase classname="k" name="x"><failure/></testcase></testsuite></testsuites>',
+    '<testsuite name="s" failures="1"><testcase classname="k" name="x"><failure/></testcase></testsuite>')
+if r.returncode != 0:
+    bad.append("tests: an anonymous <testsuites> wrapper changed the suite's error key\n" + r.stdout + r.stderr)
 # cachelog: messages match from the line's start, so text inside a key can't pass for one
 code = ("import importlib.util,sys;s=importlib.util.spec_from_file_location('m',sys.argv[1]);m=importlib.util.module_from_spec(s);"
         "s.loader.exec_module(m);f=lambda l:[x for r,x in m.CACHE_OUTCOMES if r.search(l)][:1];"
