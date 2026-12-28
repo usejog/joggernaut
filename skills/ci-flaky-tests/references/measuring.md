@@ -252,6 +252,15 @@ what ran before it (queue order, the jobs before it). Report it beside the
 job's own duration (`--job` alone) and the whole run's wait, which give
 the verdict.
 
+When GitHub cancels a job before any runner takes it ("The job was not
+acquired by Runner of type hosted even after multiple attempts": the job has
+no runner name and no step), the run fails, and `compare --job NAME` leaves it
+out even where `NAME` itself passed. It prints how many such runs each side
+has, so "not enough runs" names its cause. `--job NAME --unacquired` times
+`NAME` in those runs too: a descriptive reading, never a verdict, since the
+jobs that never ran reported nothing. A sibling that failed, or was cancelled
+after it started, still leaves the run out.
+
 Where the pushes ran matters as much as what they ran. `compare` keys a
 runner by its labels and its runner group (two self-hosted groups can share
 every label; `fetch` saves each job's group). Groups are compared only when

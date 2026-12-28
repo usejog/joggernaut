@@ -1735,6 +1735,24 @@ def run_failed(r):
     return r.get("conclusion") != "success" or (r.get("run_attempt") or 1) > 1 or jobs_failed
 
 
+def never_got_runner(j):
+    """A job GitHub cancelled before any runner took it ("The job was not acquired by Runner
+    of type hosted even after multiple attempts"): cancelled, with no runner name and no step.
+    It ran nothing, so it is no evidence about the change."""
+    return j.get("conclusion") == "cancelled" and not j.get("runner_name") and not j.get("steps")
+
+
+def only_unacquired(r):
+    """A first-attempt run that failed only because jobs never got a runner: every job that
+    didn't pass (skipped ones aside) is one no runner took. A job that failed, timed out or
+    was cancelled after it started makes this false, and so does a run cancelled as a whole
+    (a newer push, a person)."""
+    if r.get("conclusion") != "failure" or (r.get("run_attempt") or 1) > 1:
+        return False
+    rest = [j for j in r.get("jobs", []) if j.get("conclusion") not in ("success", "skipped")]
+    return bool(rest) and all(never_got_runner(j) for j in rest)
+
+
 def runner_key(j):
     """A job's runner as the label checks read it: its labels, sorted."""
     return tuple(sorted(j.get("labels") or []))
@@ -1752,7 +1770,9 @@ def timed_runs(runs, a, side, excluded, keep=None):
     need every job to have passed (one allowed to fail included): every job is on that
     clock. A job's own duration (--job) needs that job to have passed; another job's
     failure doesn't leave the run out (that would let a failure pattern choose which runs
-    are timed), and cmd_compare counts and qualifies such runs. Each run left out is named."""
+    are timed), and cmd_compare counts and qualifies such runs. With --unacquired, a run that
+    failed only because other jobs never got a runner (only_unacquired) is timed too, and the
+    result is a descriptive reading. Each run left out is named."""
     vals = []
     cache = load_cache_state(a)
     for r in runs:
@@ -1761,7 +1781,15 @@ def timed_runs(runs, a, side, excluded, keep=None):
             continue
         why = outside_cohort(r, a, cache)
         if not why and r.get("conclusion") != "success":
-            why = "conclusion %s" % r.get("conclusion")
+            # A job's own duration is still that job's when another job never got a runner:
+            # GitHub's capacity, not the change, failed the run. --unacquired times it, as a
+            # descriptive reading (cmd_compare); without it the run is left out and counted.
+            if a.unacquired and only_unacquired(r):
+                pass
+            elif a.job and not a.end and only_unacquired(r):
+                why = "conclusion failure, only because another job never got a runner (--unacquired reads it)"
+            else:
+                why = "conclusion %s" % r.get("conclusion")
         if not why and (r.get("run_attempt") or 1) > 1:
             why = "rerun"
         if not why and (not a.job or a.end) and run_failed(r):
@@ -1861,6 +1889,9 @@ def cmd_compare(a):
         die("--cache needs --cache-state (a JSON map of run id to hit or miss)")
     if a.end and not a.job:
         die("--end times one job from the run's start to its end; pass --job too")
+    if a.unacquired and (not a.job or a.end):
+        die("--unacquired times one job's own duration in runs where another job never got a runner;"
+            " pass --job, without --end")
     rb, ra = read_runs(a.before, saved_ok=False), read_runs(a.after, saved_ok=False)
     both = {r["id"] for r in rb} & {r["id"] for r in ra}
     if both:
@@ -2091,6 +2122,14 @@ def cmd_compare(a):
            "fetch_windows": windows if all(windows.values()) else None, "excluded": excluded}
     fb, fa = fail_rate(rb), fail_rate(ra)
     res["failed_before"], res["failed_after"] = fb, fa
+    if a.job and not a.end:
+        # Runs GitHub's capacity failed, where the named job itself passed: counted on every
+        # reading, so "not enough runs" names its cause; timed only with --unacquired.
+        job_passed = lambda r: [j.get("conclusion") for j in latest_jobs(r) if j.get("name") == a.job] == ["success"]
+        lost = lambda rs: [sum(1 for r in rs if in_workflow(r) and only_unacquired(r) and job_passed(r)),
+                           sum(1 for r in rs if in_workflow(r) and r.get("conclusion") not in DID_NOT_RUN)]
+        res["unacquired_before"], res["unacquired_after"] = lost(rb), lost(ra)
+        res["timed_unacquired"] = [[sum(1 for r, _, _ in side if only_unacquired(r)), len(side)] for side in (tb, ta)]
     # A named job (--ran, or --job) picks a workload: the runs where that job ran, in any
     # attempt. Its failures and cancellations are checked among those runs too, so slow runs
     # that start failing or being cancelled there can't leave only the fast ones to time.
@@ -2402,6 +2441,17 @@ def cmd_compare(a):
             res["verdict"] += ("; but the %s inside %s differ between the sides (one set a side, not the same):"
                                " the change, or the pull requests in each window, changed the work; a speed verdict"
                                " holds only if the workflow's diff explains every difference" % (" and ".join(across), where))
+    if a.unacquired and sum(x[0] for x in res["timed_unacquired"]) \
+            and res["verdict_code"] not in ("not_enough_runs", "not_valid"):
+        # The timed job ran whole, but its run's other jobs never reported: which pushes lost
+        # a job to capacity isn't shown to be the same on both sides, and no failure in the
+        # lost jobs can be seen. A reading, never a verdict.
+        res["reading"], res["reading_code"] = res["verdict"], res["verdict_code"]
+        res["verdict_code"] = "unacquired_descriptive"
+        res["verdict"] = ("descriptive only (%s): %d of the %d timed runs before and %d of the %d after failed only"
+                          " because another job never got a runner, so their other jobs reported nothing; a verdict"
+                          " comes from runs where every job ran"
+                          % ((res["reading"],) + tuple(res["timed_unacquired"][0]) + tuple(res["timed_unacquired"][1])))
     if a.end and comparable:
         # Beside a job's end on the run's clock, its own duration in the same runs (#36): an end
         # that moved while the job's own time didn't moved with what ran before it.
@@ -2465,6 +2515,12 @@ def cmd_compare(a):
         for x in res["reach_checks"]:
             print("runs that missed %s (%s): before %d of %d, after %d of %d" % (
                 (" and ".join(names), x["check"]) + tuple(x["missed_before"]) + tuple(x["missed_after"])))
+    if a.job and not a.end and (res["unacquired_before"][0] or res["unacquired_after"][0]):
+        print("runs that failed only because another job never got a runner (GitHub cancelled it unstarted),"
+              " where %s itself passed: before %d of %d, after %d of %d; %s" % (
+                  (a.job,) + tuple(res["unacquired_before"]) + tuple(res["unacquired_after"]) + (
+                      "timed here (--unacquired), and still in the failure count" if a.unacquired
+                      else "left out; --unacquired times them for a descriptive reading",)))
     if "timed_with_failed_job" in res:
         (fb_, nb_), (fa_, na_) = res["timed_with_failed_job"]
         if fb_ or fa_:
@@ -3303,6 +3359,10 @@ def main(argv=None):
     c.add_argument("--end", action="store_true", help="with --job: time from the run's start to the job's"
                    " end (its end on the run's clock), not the job's own duration; a descriptive reading,"
                    " never a verdict")
+    c.add_argument("--unacquired", action="store_true",
+                   help="with --job (not --end): also time runs that failed only because another job never"
+                   " got a runner (GitHub cancelled it unstarted, with no runner name and no step): a"
+                   " descriptive reading, never a verdict")
     c.add_argument("--ran", help="time only whole runs that ran this job: a descriptive reading, never a verdict,"
                    " since which runs ran it can change with the change itself")
     c.add_argument("--event", default="pull_request")

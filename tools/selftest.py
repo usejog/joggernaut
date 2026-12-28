@@ -3233,6 +3233,56 @@ with tempfile.TemporaryDirectory() as t:
 
 
 with tempfile.TemporaryDirectory() as t:
+    # A sibling GitHub cancelled before any runner took it (no runner name, no step) fails the
+    # run but says nothing about the timed job. --job leaves the run out, as before, and now
+    # counts it; --unacquired times it, for a descriptive reading and never a verdict. A sibling
+    # cancelled after it started, one that failed beside it, or a run cancelled as a whole is
+    # never read this way.
+    def unacquired(rid, secs, how="never"):
+        sib = _J("mac", 0, 900, labels=("macos-latest",), conclusion="failure" if how == "failed" else "cancelled")
+        jobs = [sib, _J("test", 10, secs)] + ([_J("mac2", 0, 900, labels=("macos-latest",), conclusion="cancelled")]
+                                              if how == "failed" else [])
+        r = _cr(rid, jobs, conclusion="cancelled" if how == "superseded" else "failure")
+        for j in r["jobs"]:
+            if j["conclusion"] == "cancelled" and how != "started":
+                j["runner_name"] = ""
+        return r
+
+    def sides(how):
+        return [[_cr(b + i, [_J("mac", 0, 60, labels=("macos-latest",)), _J("test", 10, secs + i)]) for i in range(3)]
+                + [unacquired(b + 3 + i, secs + 3 + i, how) for i in range(2)] for b, secs in ((1000, 100), (2000, 50))]
+
+    b, a_ = sides("never")
+    v, r = _cmp(t, b, a_, "--job", "test")
+    shown = run([M, "compare", "--before", t + "/b", "--after", t + "/a", "--job", "test"]).stdout
+    if v.get("verdict_code") != "not_enough_runs" or v.get("unacquired_before") != [2, 5] \
+            or v.get("unacquired_after") != [2, 5] or "never got a runner" not in shown or "--unacquired" not in shown:
+        bad.append("compare --job: runs lost to a job that never got a runner should stay out, counted: %r %r\n%s"
+                   % (v.get("verdict"), v.get("unacquired_before"), shown + r.stderr))
+    v, r = _cmp(t, b, a_, "--job", "test", "--unacquired")
+    if v.get("verdict_code") != "unacquired_descriptive" or v.get("reading_code") != "faster" \
+            or v.get("timed_unacquired") != [[2, 5], [2, 5]]:
+        bad.append("compare --unacquired: expected a descriptive reading over 5 runs a side: %r %r\n%s"
+                   % (v.get("verdict"), v.get("timed_unacquired"), r.stderr))
+    for how in ("started", "failed", "superseded"):
+        b, a_ = sides(how)
+        v, r = _cmp(t, b, a_, "--job", "test", "--unacquired")
+        if v.get("verdict_code") != "not_enough_runs" or v.get("unacquired_before") != [0, 5]:
+            bad.append("compare --unacquired: a sibling %s should still leave the run out: %r %r"
+                       % (how, v.get("verdict") or r.stderr, v.get("unacquired_before")))
+    # With no such run among the timed ones, the flag changes nothing: a verdict stays a verdict.
+    clean = [[_cr(b + i, [_J("test", 10, secs + i)]) for i in range(5)] for b, secs in ((3000, 100), (4000, 50))]
+    v, r = _cmp(t, clean[0], clean[1], "--job", "test", "--unacquired")
+    if v.get("verdict_code") != "faster":
+        bad.append("compare --unacquired: no lost run, so the verdict should stand: %r" % (v.get("verdict") or r.stderr))
+    b, a_ = sides("never")
+    for flags in (("--unacquired",), ("--job", "test", "--end", "--unacquired")):
+        v, r = _cmp(t, b, a_, *flags)
+        if r.returncode != 2 or "--unacquired" not in r.stderr:
+            bad.append("compare %s: should refuse, naming the flag: %r" % (" ".join(flags), v.get("verdict") or r.stderr))
+
+
+with tempfile.TemporaryDirectory() as t:
     # #11: a sibling that failed before the timed job started could have been its input: the
     # verdict is qualified, and the failed runs among the timed ones are counted. One that
     # failed after it started is counted, and the verdict stands.
