@@ -4911,6 +4911,33 @@ finally:
     os.chdir(_here)
     shutil.rmtree(_ev_dir)
 
+# --cache-state is a JSON map from run id to hit or miss: a missing, malformed or
+# wrongly typed file stops with a clear error, not a traceback and not a silent "no runs".
+with tempfile.TemporaryDirectory() as t:
+    fake_runs(t + "/b.jsonl", [100] * 5, 8700)
+    fake_runs(t + "/a.jsonl", [50] * 5, 8800)
+    cases = (("missing", None, "can't read --cache-state"),
+             ("invalid json", "{", "isn't JSON"),
+             ("not an object", "[]", "must be a JSON object"),
+             ("bad value", '{"1": "Hit"}', "every value must be"))
+    for name, text, want in cases:
+        pth = t + "/state.json"
+        if os.path.exists(pth):
+            os.remove(pth)
+        if text is not None:
+            open(pth, "w").write(text)
+        r = run([M, "compare", "--before", t + "/b.jsonl", "--after", t + "/a.jsonl",
+                 "--cache", "hit", "--cache-state", pth, "--json"])
+        if r.returncode != 2 or want not in r.stderr or "Traceback" in r.stderr:
+            bad.append("compare --cache-state %s should stop with %r: rc %d %s"
+                       % (name, want, r.returncode, r.stderr[-300:]))
+    open(t + "/good.json", "w").write(json.dumps({str(8700 + i): "hit" for i in range(5)} |
+                                                {str(8800 + i): "hit" for i in range(5)}))
+    r = run([M, "compare", "--before", t + "/b.jsonl", "--after", t + "/a.jsonl",
+             "--cache", "hit", "--cache-state", t + "/good.json", "--json"])
+    if r.returncode != 0:
+        bad.append("compare: a valid cache state map should compare: %s" % r.stderr[-300:])
+
 # ci-guard's pre-push template, in scratch git repositories under each shell present
 import selftest_hook  # noqa: E402
 selftest_hook.selftest(bad)

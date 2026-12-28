@@ -1675,8 +1675,21 @@ def on_base(r, base):
 def load_cache_state(a):
     if not a.cache_state:
         return {}
-    with open(a.cache_state, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(a.cache_state, encoding="utf-8") as f:
+            cache = json.load(f)
+    except OSError as e:
+        die("can't read --cache-state %s: %s" % (a.cache_state, e.strerror or e))
+    except ValueError as e:
+        die("--cache-state %s isn't JSON: %s" % (a.cache_state, e))
+    if not isinstance(cache, dict):
+        die("--cache-state must be a JSON object mapping run id to hit or miss (got %s)"
+            % type(cache).__name__)
+    bad = sorted((k for k, v in cache.items() if v not in ("hit", "miss")), key=str)
+    if bad:
+        die("--cache-state maps run %s to %r; every value must be \"hit\" or \"miss\""
+            % (bad[0], cache[bad[0]]))
+    return cache
 
 
 def outside_cohort(r, a, cache):
