@@ -251,7 +251,7 @@ under a merge-commit policy, ask before adding them.
    ```
 
    It exits non-zero if any test stopped running (including one now skipped)
-   or any new failure appeared: a test failing, a test that now passes only on a retry, or a rise in suite errors (by kind, or in a suite's declared errors and failures, at any level), and refuses an empty report, a before report where no test ran or only errors show (a collection failure), and one that declares more skips than its cases mark. A test that ran (passed, or failed an assertion) and now shows only an error counts as stopped running: an error alone doesn't show its body ran. A test is known by its report's path (shard numbers
+   or any new failure appeared: a test failing, a test that now passes only on a retry, or a rise in suite errors (by kind, or in a suite's declared errors and failures, at any level), and refuses an empty report, a before report where no test ran or only errors show (a collection failure), one that declares more tests than its cases list (a truncated or failures-only report), and one that declares more skips than its cases mark. A test that ran (passed, or failed an assertion) and now shows only an error counts as stopped running: an error alone doesn't show its body ran. A test is known by its report's path (shard numbers
    blanked), its suites (including `<testsuites>` groups with a `name` or
    `file`), class, file (its own, or the nearest suite's) and name. A
    different file named by an outer suite stays with that suite, so a

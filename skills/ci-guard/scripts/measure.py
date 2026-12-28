@@ -2569,7 +2569,7 @@ def case_outcome(tc):
     return "passed"
 
 
-def junit_results(path):
+def junit_results(path, check_totals=True):
     """Map test id -> list of outcomes (passed, failed, skipped), one per copy.
 
     A test's id is its report's path (shard numbers blanked, so shard-1 to
@@ -2579,7 +2579,8 @@ def junit_results(path):
     to windows, or py39 to py312, shows as moved, while re-sharding changes
     nothing. Copies are compared as counts, never by the order they were read.
     An error or failure recorded on a suite rather than a case counts as a
-    failure of that suite."""
+    failure of that suite. With check_totals, a container that declares more
+    tests than the cases beneath it is refused, since the report is incomplete."""
     res, errs, executed = {}, {}, [0]
 
     def add(fields, out):
@@ -2688,6 +2689,11 @@ def junit_results(path):
                         add_error(where, path_, efile, "(on the report) " + local(c.tag), c)
             inner = list(e.iter())
             cases_in = [c for c in inner if local(c.tag) == "testcase"]
+            if check_totals:
+                declared = count(e, "tests")
+                if declared > len(cases_in):
+                    die("%s: declares %d tests but lists %d cases, so some are missing; the"
+                        " comparison is unverified" % (f, declared, len(cases_in)))
             holders = cases_in + [s for s in inner if local(s.tag) in ("testsuite", "testsuites")]
             # A case explains one outcome. A skip attribute cannot also explain a
             # declared skip when a failure or error element took precedence.
@@ -2887,7 +2893,9 @@ def failed_tests(folder, workflow, identities, short=False):
                 continue
             found = True
             where = leg(path)
-            res, errs, _ = junit_results(path)
+            # A report that names only failures may declare more tests than it lists; its
+            # listed failures are still evidence, and its missing passes are simply no pass.
+            res, errs, _ = junit_results(path, check_totals=False)
             att = attempts.setdefault(attempt_of(path), (set(), set())) if attempt_of(path) is not None else None
             def name(fields):
                 # Even full names can collide: a group and a suite both print as api/unit.

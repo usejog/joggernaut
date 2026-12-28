@@ -4911,6 +4911,30 @@ finally:
     os.chdir(_here)
     shutil.rmtree(_ev_dir)
 
+# A JUnit container that declares tests="N" but lists fewer than N cases is incomplete;
+# tests refuses it rather than trusting a partial report. A failures-only report in flaky
+# may declare more tests than it lists: its listed failure still counts, and no pass is
+# taken from it.
+with tempfile.TemporaryDirectory() as t:
+    good = '<testsuite name="s" tests="1"><testcase classname="c" name="T"/></testsuite>'
+    short = '<testsuite name="s" tests="2"><testcase classname="c" name="T"/></testsuite>'
+    open(t + "/b.xml", "w").write(good)
+    open(t + "/a.xml", "w").write(short)
+    r = run([M, "tests", "--before", t + "/b.xml", "--after", t + "/a.xml"])
+    if r.returncode != 2 or "declares 2 tests but lists 1 cases" not in r.stderr or "unverified" not in r.stderr:
+        bad.append("tests: a report declaring more tests than cases passed\n%s%s" % (r.stdout, r.stderr))
+    open(t + "/a.xml", "w").write(good)
+    r = run([M, "tests", "--before", t + "/b.xml", "--after", t + "/a.xml"])
+    if r.returncode != 0 or "tests kept" not in r.stdout:
+        bad.append("tests: a report listing every declared test was refused\n%s%s" % (r.stdout, r.stderr))
+rows = [_fr(0, 1, True), _fr(1, 2, False), _fr(2, 3, True)]
+only_failures = '<testsuite name="s" tests="5"><testcase classname="c" name="T"><failure/></testcase></testsuite>'
+got, r = _flaky_rows(rows, {rows[0]["id"]: {"r.xml": _rep("p")}, rows[1]["id"]: {"r.xml": only_failures},
+                           rows[2]["id"]: {"r.xml": _rep("p")}})
+if not got or not any(x["failed_runs"] == 1 for x in got.get("tests", [])):
+    bad.append("flaky: a failures-only report declaring more tests crashed or lost its failure: %r\n%s"
+               % (got, r.stderr))
+
 # ci-guard's pre-push template, in scratch git repositories under each shell present
 import selftest_hook  # noqa: E402
 selftest_hook.selftest(bad)
