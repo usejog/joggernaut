@@ -4911,6 +4911,31 @@ finally:
     os.chdir(_here)
     shutil.rmtree(_ev_dir)
 
+# runner-minutes a day divides by the span of the runs it counts: a run waiting for
+# approval (or skipped) adds no minutes and must not stretch the day span either.
+with tempfile.TemporaryDirectory() as t:
+    def day_rows(path, base_id, secs, days):
+        fake_runs(path, [secs] * len(days), base_id)
+        rows = [json.loads(l) for l in open(path) if l.strip()]
+        for x, day in zip(rows, days):
+            x["created_at"] = "2026-10-%02dT09:00:00Z" % day
+        open(path, "w").write("".join(json.dumps(x) + "\n" for x in rows))
+        return rows
+    day_rows(t + "/b.jsonl", 8500, 100, [1, 2, 3, 4, 5])
+    after = day_rows(t + "/a.jsonl", 8600, 50, [1, 2, 3, 4, 5])
+    base = verdict(t + "/b.jsonl", t + "/a.jsonl")
+    if base.get("runner_minutes_a_day_after") is None:
+        bad.append("compare: the daily runner-minutes baseline wasn't computed: %r" % base)
+    pending = dict(after[0], id=8999, conclusion="action_required", jobs=[],
+                   created_at="2026-08-01T00:00:00Z", run_started_at="2026-08-01T00:00:00Z",
+                   updated_at="2026-08-01T00:00:00Z")
+    with open(t + "/a.jsonl", "a") as f:
+        f.write(json.dumps(pending) + "\n")
+    v = verdict(t + "/b.jsonl", t + "/a.jsonl")
+    if v.get("runner_minutes_a_day_after") != base.get("runner_minutes_a_day_after"):
+        bad.append("compare: a run waiting for approval stretched the daily minutes span: %r against %r"
+                   % (v.get("runner_minutes_a_day_after"), base.get("runner_minutes_a_day_after")))
+
 # ci-guard's pre-push template, in scratch git repositories under each shell present
 import selftest_hook  # noqa: E402
 selftest_hook.selftest(bad)

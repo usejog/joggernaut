@@ -2187,7 +2187,9 @@ def cmd_compare(a):
         return [run_minutes(r) for r in rs if r.get("conclusion") not in DID_NOT_RUN]
 
     def per_day(rs, m):
-        rs = [r for r in rs if in_workflow(r)]
+        # Same runs as m: runs that never supplied results (waiting approval, skipped or
+        # neutral) are no cost and must not stretch the period either.
+        rs = [r for r in rs if in_workflow(r) and r.get("conclusion") not in DID_NOT_RUN]
         days = [ts(r["created_at"]) for r in rs if r.get("created_at")]
         span = (max(days) - min(days)) / 86400.0 if len(days) > 1 else 0
         return round(sum(m) / span) if span >= 1 else None
