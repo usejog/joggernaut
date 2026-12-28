@@ -583,6 +583,38 @@ def window_end(created):
     return ts(end)
 
 
+def window_interval(value):
+    """(start, end) of a --created filter as epoch seconds, or None for an open end or
+    an unreadable value. A bare date spans its whole day; a baseline <=T has no start."""
+    def bound(text):
+        text = text.strip()
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", text):
+            t0 = parse_ts(text + "T00:00:00Z")
+            return t0, t0 + 86400
+        t0 = parse_ts(text)
+        return t0, t0
+    try:
+        v = value.strip()
+        if ".." in v:
+            left, right = v.split("..", 1)
+            start = bound(left)[0] if left.strip() not in ("", "*") else None
+            right = right.strip()
+            if right in ("", "*"):
+                end = None
+            else:
+                end = bound(right.lstrip("<="))[1]
+            return None if start is None and end is None else (start, end)
+        m = re.match(r"^<=?\s*(.+)$", v)
+        if m:
+            return None, bound(m.group(1))[1]
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", v):
+            return bound(v)
+        t0 = parse_ts(v)
+        return (t0, t0) if t0 is not None else None
+    except (ValueError, TypeError):
+        return None
+
+
 def cmd_fetch(a):
     if a.limit < 1:
         die("--limit must be at least 1")
@@ -1896,6 +1928,23 @@ def cmd_compare(a):
                 " finished (read while slow runs were going, it holds the fast ones); fetch each side"
                 " with --created START..END once that window has ended" % side)
         windows[side] = sorted({r["fetch_window"] for r in rs}) if all("fetch_window" in r for r in rs) else None
+    if windows["before"] and windows["after"]:
+        for b in windows["before"]:
+            bi = window_interval(b)
+            if bi is None:
+                continue
+            for a_ in windows["after"]:
+                ai = window_interval(a_)
+                if ai is None:
+                    continue
+                (bs, be), (as_, ae) = bi, ai
+                if bs is not None and ae is not None and ae < bs:
+                    die("the after fetch window %s ends before the before window %s starts; the"
+                        " sides are in the wrong order" % (a_, b))
+                if (bs is None or (ae is not None and ae >= bs)) and be is not None and (
+                        as_ is None or as_ <= be):
+                    die("the before and after fetch windows overlap (%s and %s); fetch each side"
+                        " from non-overlapping windows so a run can't count on both sides" % (b, a_))
     if a.min_runs < MIN_RUNS:
         die("--min-runs can't go below %d: with fewer runs a side, a 95%% interval can"
             " hardly or never rule out no change" % MIN_RUNS)

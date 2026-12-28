@@ -4911,6 +4911,32 @@ finally:
     os.chdir(_here)
     shutil.rmtree(_ev_dir)
 
+# Recorded fetch windows must not overlap or run backwards: otherwise runs from one period
+# can count on both sides (or the sides are in the wrong order).
+with tempfile.TemporaryDirectory() as t:
+    def windowed(path, first, window):
+        rows = [_fr(first + i, first + i + 1, True) for i in range(5)]
+        for x in rows:
+            x["fetch_window"] = window
+        open(path, "w").write("".join(json.dumps(x) + "\n" for x in rows))
+    cases = (
+        ("overlap", "2026-01-01T00:00:00Z..2026-01-10T00:00:00Z", "2026-01-09T00:00:00Z..2026-01-20T00:00:00Z", "overlap"),
+        ("baseline touch", "<=2026-01-10T00:00:00Z", "2026-01-10T00:00:00Z..2026-01-20T00:00:00Z", "overlap"),
+        ("reversed", "2026-01-10T00:00:00Z..2026-01-20T00:00:00Z", "2026-01-01T00:00:00Z..2026-01-09T00:00:00Z", "wrong order"),
+        ("baseline", "<=2026-01-10T00:00:00Z", "2026-01-11T00:00:00Z..2026-01-20T00:00:00Z", None),
+        ("disjoint", "2026-01-01T00:00:00Z..2026-01-10T00:00:00Z", "2026-01-11T00:00:00Z..2026-01-20T00:00:00Z", None),
+    )
+    for name, bw, aw, want in cases:
+        windowed(t + "/b.jsonl", 0, bw)
+        windowed(t + "/a.jsonl", 100, aw)
+        r = run([M, "compare", "--before", t + "/b.jsonl", "--after", t + "/a.jsonl", "--json"])
+        if want is None:
+            if r.returncode != 0:
+                bad.append("compare: %s windows should compare: %s" % (name, r.stderr[-300:]))
+        elif r.returncode != 2 or want not in r.stderr:
+            bad.append("compare: %s windows should be refused with %r: rc %d %s"
+                       % (name, want, r.returncode, r.stderr[-300:]))
+
 # ci-guard's pre-push template, in scratch git repositories under each shell present
 import selftest_hook  # noqa: E402
 selftest_hook.selftest(bad)

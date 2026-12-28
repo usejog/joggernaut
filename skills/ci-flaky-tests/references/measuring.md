@@ -167,7 +167,9 @@ finish keeps the fastest of the window and can pass for a speedup with no
 change at all. `fetch` records its window on each run (`fetch_window`), and
 `compare` refuses a side fetched without `--created`; a file that records
 none (an older `measure.py`'s, or one built by hand) is compared, with a
-line saying how its sides were read isn't known.
+line saying how its sides were read isn't known. When both sides record
+windows, `compare` refuses overlapping windows or an after window that ends
+before the before window starts, so a run can't count on both sides.
 
 If a workflow changed its display name, select it by file name
 (`--workflow ci.yml`). `compare` refuses a selection that leaves out runs
