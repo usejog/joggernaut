@@ -2580,6 +2580,8 @@ def junit_results(path):
     nothing. Copies are compared as counts, never by the order they were read.
     An error or failure recorded on a suite rather than a case counts as a
     failure of that suite."""
+    if not os.path.exists(path):
+        die("no file or folder %s" % path)
     res, errs, executed = {}, {}, [0]
 
     def add(fields, out):
@@ -2609,6 +2611,8 @@ def junit_results(path):
             root = ET.parse(f).getroot()
         except ET.ParseError:
             die("not JUnit XML: %s" % f)
+        except OSError as e:
+            die("couldn't read %s: %s" % (f, e.strerror or e))
         if local(root.tag) not in ("testsuite", "testsuites"):
             continue  # XML that isn't JUnit (coverage.xml, say) is not a test report
         where = os.path.relpath(f, path) if os.path.isdir(path) else ""

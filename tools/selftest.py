@@ -890,6 +890,10 @@ r = run([M, "tests", "--before", "ci-history/junit-before", "--after", "ci-histo
         cwd=E + "/ci-measure/repo")
 if r.returncode != 0:
     bad.append("tests: identical reports should pass\n" + r.stdout)
+r = run([M, "tests", "--before", "ci-history/junit-missing", "--after", "ci-history/junit-before"],
+        cwd=E + "/ci-measure/repo")
+if r.returncode != 2 or "no file or folder" not in r.stderr or "Traceback" in r.stderr:
+    bad.append("tests: a missing report path should be a clear error\n" + r.stderr)
 
 # JUnit with an XML namespace: losing a suite is caught
 ns_dir = tempfile.mkdtemp()
