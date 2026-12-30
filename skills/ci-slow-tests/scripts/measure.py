@@ -3130,10 +3130,15 @@ CACHE_OUTCOMES = [
     # setup-uv: "No GitHub Actions cache found for key".
     (re.compile(r"^\s*(?:(?:[\w./@-]+|lockfile verification|gradle build) )?(?:cache (?:is )?not found|no cache found"
                 r"|no github actions cache found for key)\b", re.I), "restore: miss"),
+    # @actions/cache logs restore and save failures through core.warning or core.error,
+    # which the runner prints with a Warning:/Error: prefix; setup-node and setup-python
+    # sometimes print the error through core.info with a [warning] prefix instead.
+    (re.compile(r"^\s*(?:\[warning\]|(?:warning|error):\s*)?failed to restore\b", re.I), "restore: failed"),
     (re.compile(r"^\s*cache hit occurred on (?:[^,]*? )?primary key [^,]*, not saving cache\.?\s*$", re.I),
      "save: skipped (exact hit)"),
     (re.compile(r"^\s*cache saved\b", re.I), "save: saved"),
-    (re.compile(r"^\s*(failed to save|unable to reserve cache)\b", re.I), "save: failed"),
+    (re.compile(r"^\s*(?:\[warning\]|(?:warning|error):\s*)?(failed to save|unable to reserve cache)\b",
+                re.I), "save: failed"),
     (re.compile(r"^\s*cache hit occurred\b.*not saving cache", re.I), "save: skipped, reason unknown"),
 ]
 # A key ends at a comma or the line's end (actions/cache refuses commas in keys); it may hold spaces.

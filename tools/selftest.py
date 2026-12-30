@@ -1186,10 +1186,14 @@ code = ("import importlib.util,sys;s=importlib.util.spec_from_file_location('m',
         "print(f('Cache hit occurred on the maven-wrapper primary key deps-1, not saving cache.'));"
         "print(f('Lockfile verification cache restored from key: pnpm-lockfile-1'));"
         "print(f('Lockfile verification cache not found for input keys: pnpm-lockfile-1'));"
-        "print(f('Cache hit occurred on the Gradle build cache primary key deps-1, not saving cache.'))")
+        "print(f('Cache hit occurred on the Gradle build cache primary key deps-1, not saving cache.'));"
+        "print(f('Warning: Failed to restore: getCacheEntry failed: 500'));"
+        "print(f('[warning]Failed to save: Path Validation Error'));"
+        "print(f('Error: Unable to reserve cache with key k, another job may be creating this cache.'))")
 r = run(["-c", code, M])
-if r.stdout.split("\n")[:5] != ["['restore: hit']", "['save: skipped (exact hit)']", "['restore: hit']",
-                                "['restore: miss']", "['save: skipped (exact hit)']"]:
+if r.stdout.split("\n")[:8] != ["['restore: hit']", "['save: skipped (exact hit)']", "['restore: hit']",
+                                "['restore: miss']", "['save: skipped (exact hit)']", "['restore: failed']",
+                                "['save: failed']", "['save: failed']"]:
     bad.append("cachelog: message patterns misread\n" + r.stdout + r.stderr)
 # cachelog: setup-uv's restore lines are labelled, each with its key's hash and no log text
 # ("cache restored ..." from v8 on, "uv cache restored ..." in v5 to v7)
