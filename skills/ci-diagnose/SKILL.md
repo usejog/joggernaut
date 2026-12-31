@@ -266,7 +266,14 @@ in `references/measuring.md`.
      twice the workers halves the time of tests that run in parallel; a
      slow test's fix saves at most that test's seconds on its shard). Write
      "up to", and the assumption. A dependency, queue or rerun effect isn't
-     a step's time; estimate it apart.
+     a step's time; estimate it apart. For a cache, the step's seconds
+     overstate it: a cache removes the download or the compile, not the
+     install or link that follows, and its restore adds seconds. Read one
+     job log's timestamps, split the step into the part a cache removes and
+     the part that stays, and write both ("up to 21s, the whole step; about
+     8s of it is download"). A ceiling smaller than the gap between the
+     job's median and its slowest runs, which `split` prints, takes far
+     more than 5 runs a side to confirm: say so beside it.
 
    For each run, apply the saving to every path it touches, never more than that run's own time in the affected steps (zero for runs
    without the cause) and take the change in that run's last required
