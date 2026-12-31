@@ -380,7 +380,11 @@ pull request so anyone can finish the measurement, and stop.
 Never trigger runs to fill the count without asking: runs cost money.
 
 **If the verdict is "no measurable change yet"**, the change may be real but
-smaller than the run-to-run noise at this count. Say so. The 95% holds for one
+smaller than the run-to-run noise at this count. Say so. `compare` prints a
+rough count of runs a side at which a change the size of its estimate would
+stand clear of zero (the interval narrows about with the square root of the
+run count); use it to choose the next count before looking again, and treat
+it as a guide, since the estimate moves as runs are added. The 95% holds for one
 comparison at a count chosen before looking. Each further look adds to the
 chance of a false verdict: with both counts chosen before the first look (5,
 then 20 a side, say), two looks stay under about 10%. A second count chosen

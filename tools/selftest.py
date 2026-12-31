@@ -871,6 +871,25 @@ with tempfile.TemporaryDirectory() as t:
     r = run([M, "compare", "--before", t + "/b5", "--after", t + "/same5"])
     if "verdict: no measurable change yet with 5 a side; more runs can tighten this" not in r.stdout:
         bad.append("compare: the same 5 runs should say more runs can tighten it\n" + r.stdout + r.stderr)
+    # "No measurable change yet" says how many runs a side would show a change the size of the
+    # estimate (a guide to the next count), and says there is no such guide when the estimate is
+    # zero. The verdict and its code are as before.
+    if "runs for a verdict: no guide" not in r.stdout:
+        bad.append("compare: the same 5 runs have a zero estimate, so no run count should be offered\n" + r.stdout)
+    fake_runs(t + "/nb", [100, 104, 108, 112, 116, 120], 5000)
+    fake_runs(t + "/na", [96, 100, 104, 108, 112, 116], 6000)
+    v = verdict(t + "/nb", t + "/na")
+    r = run([M, "compare", "--before", t + "/nb", "--after", t + "/na"])
+    lo, hi = v.get("shift_interval_95") or (0, 0)
+    want = int(math.ceil(6 * ((hi - lo) / 2.0 / abs(v.get("shift_estimate") or 1)) ** 2))
+    if v.get("verdict_code") != "no_change_yet" or v.get("shift_estimate") != -4 or want <= 6 \
+            or v.get("runs_a_side_for_estimate") != want \
+            or ("runs for a verdict, a rough guide: about %d a side" % want) not in r.stdout:
+        bad.append("compare: a 4s estimate inside its interval should come with a run count: %r %r\n%s"
+                   % (v.get("runs_a_side_for_estimate"), want, r.stdout))
+    v = verdict(t + "/b5", t + "/a5")
+    if "runs_a_side_for_estimate" in v:
+        bad.append("compare: a verdict needs no run-count guide: %r" % v)
     r = run([M, "compare", "--before", t + "/b4", "--after", t + "/a4"])
     if "verdict: not enough runs yet" not in r.stdout or "median" in r.stdout or "slowest" in r.stdout:
         bad.append("compare: 4 runs a side should not get a verdict\n" + r.stdout + r.stderr)

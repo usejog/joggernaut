@@ -1718,6 +1718,22 @@ def shift_interval(before, after, alpha=Fraction(1, 20)):
     return est, d[k - 1], d[len(d) - k], 1 - 2 * below / total  # int / int: no float overflow
 
 
+RUNS_GUIDE_CAP = 1000
+
+
+def runs_for_estimate(est, lo, hi, n):
+    """A rough count of runs a side at which an effect the size of the estimate would stand
+    clear of zero: the interval's half-width shrinks about with the square root of the run
+    count, so the count grows with (half-width / estimate) squared. A guide for choosing the
+    next count before looking again, never a promise: the estimate moves as runs are added.
+    None when the estimate is zero (no count shows no change) or the count passes the cap."""
+    half = (hi - lo) / 2.0
+    if not est or half <= 0:
+        return None
+    need = int(math.ceil(n * (half / abs(est)) ** 2))
+    return need if n < need <= RUNS_GUIDE_CAP else None
+
+
 def workflow_matches(r, wf):
     return not wf or wf in (r.get("name"), os.path.basename(r.get("path") or ""))
 
@@ -2343,6 +2359,8 @@ def cmd_compare(a):
         else:
             res["verdict_code"] = "no_change_yet"
             res["verdict"] = "no measurable change yet with %s; more runs can tighten this" % sides
+            # How many more: a guide to the second count, so it is chosen before the next look.
+            res["runs_a_side_for_estimate"] = runs_for_estimate(est, lo, hi, max(len(before), len(after)))
     (cxb, nb_), (cxa, na_) = res["cancelled_before"], res["cancelled_after"]
     qualify = ("faster", "faster_more_failures", "mixed")
     if res["verdict_code"] in qualify and work and not fails_rose((cxb, nb_), (cxa, na_)) \
@@ -2644,6 +2662,17 @@ def cmd_compare(a):
         print("JUnit totals exceed the named cases in %d timed runs. Verify subtests and teardown outcomes separately."
               % len(extra_totals))
     print("verdict: " + res["verdict"])
+    if res["verdict_code"] == "no_change_yet" or res.get("reading_code") == "no_change_yet":
+        need = res.get("runs_a_side_for_estimate")
+        if need:
+            print("runs for a verdict, a rough guide: about %d a side, if the change is the size of the estimate"
+                  " (%s): the interval narrows about with the square root of the run count. Choose the next"
+                  " count before looking again; the estimate itself will move"
+                  % (need, fmt(res["shift_estimate"])))
+        else:
+            print("runs for a verdict: no guide. The estimate is %s against an interval of %s to %s, so no run"
+                  " count within %d a side would separate a change this size from zero"
+                  % ((fmt(res["shift_estimate"]),) + tuple(fmt(x) for x in res["shift_interval_95"]) + (RUNS_GUIDE_CAP,)))
     if excluded:
         print("left out (%d):" % len(excluded))
         for side, rid, why in excluded[:30]:
