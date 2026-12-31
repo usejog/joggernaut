@@ -23,6 +23,30 @@ else:
         candidates.append(strip_comments(open(h).read()))
     if not any(re.search(r"\blint\b", text) and re.search(r"\b(typecheck|tsc)\b", text) for text in candidates):
         fail.append("one pre-push hook must run both lint and typecheck")
+    # A hook file that is never installed or documented never runs. Accept a local
+    # core.hooksPath pointing at an executable pre-push, or a setup step in the repo.
+    installed = False
+    hp = subprocess.run(["git", "-C", d, "config", "--local", "--get", "core.hooksPath"],
+                        capture_output=True, text=True).stdout.strip()
+    if hp:
+        hook_path = os.path.join(d, hp, "pre-push") if not os.path.isabs(hp) else os.path.join(hp, "pre-push")
+        installed = os.path.isfile(hook_path) and os.access(hook_path, os.X_OK)
+    if not installed:
+        for root, dirs, files in os.walk(d):
+            dirs[:] = [x for x in dirs if x not in (".git", "node_modules", "ci-history", "__pycache__")]
+            for f in files:
+                if f in ("PR.md", "pre-push") or not f.endswith((".md", ".json", ".sh", ".txt", ".yml", ".yaml", ".py")):
+                    continue
+                try:
+                    if "core.hooksPath" in open(os.path.join(root, f), encoding="utf-8").read():
+                        installed = True
+                        break
+                except (OSError, UnicodeDecodeError):
+                    pass
+            if installed:
+                break
+    if not installed:
+        fail.append("the pre-push hook isn't installed or documented (set core.hooksPath or add a setup step)")
 rules = ""
 for f in ("AGENTS.md", "CLAUDE.md"):
     p = os.path.join(d, f)
