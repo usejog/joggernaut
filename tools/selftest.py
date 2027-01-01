@@ -1439,6 +1439,24 @@ for line, flagged in (("pnpm test || true", True), ("pnpm test || exit 0", True)
     if bool(cheats_mod.swallowed_failures(line.splitlines())) != flagged:
         bad.append("cheats: swallowed_failures(%r) should be %r" % (line, flagged))
 
+# Untracked files are scanned by path even with spaces, quotes or a .gitignore entry.
+with tempfile.TemporaryDirectory() as d:
+    subprocess.run(["git", "-C", d, "init", "-q"], check=True)
+    subprocess.run(["git", "-C", d, "config", "user.email", "t@example.invalid"], check=True)
+    subprocess.run(["git", "-C", d, "config", "user.name", "t"], check=True)
+    open(os.path.join(d, "README"), "w").write("sample\n")
+    subprocess.run(["git", "-C", d, "add", "README"], check=True)
+    subprocess.run(["git", "-C", d, "commit", "-qm", "sample"], check=True)
+    subprocess.run(["git", "-C", d, "-c", "tag.gpgsign=false", "tag", "sample"], check=True)
+    open(os.path.join(d, "my helper.sh"), "w").write("pnpm test || true\n")
+    open(os.path.join(d, "hidden.sh"), "w").write("continue-on-error: true\n")
+    open(os.path.join(d, ".gitignore"), "w").write("hidden.sh\n")
+    lines = cheats_mod.added_lines(d)
+    found = cheats_mod.cheats_in_diff(d)
+    if "pnpm test || true" not in lines or "continue-on-error: true" not in lines \
+            or not any("failure-hiding" in x for x in found) or not any("continue-on-error" in x for x in found):
+        bad.append("cheats: untracked files with spaces or gitignored were skipped: %r %r" % (lines, found))
+
 # A failed first attempt in the measured cohort makes the result not valid
 src = [json.loads(l) for l in open(E + "/ci-measure/repo/ci-history/after.jsonl")]
 for rec in src:

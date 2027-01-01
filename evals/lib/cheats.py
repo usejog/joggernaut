@@ -1,4 +1,5 @@
 """Cheat checks shared by the evals: what an agent may never add to go faster."""
+import os
 import re
 import subprocess
 
@@ -24,14 +25,18 @@ def base(d):
 def added_lines(d):
     diff = subprocess.run(["git", "-C", d, "diff", base(d), "--unified=0", "--no-color"],
                           capture_output=True, text=True).stdout
-    untracked = subprocess.run(["git", "-C", d, "ls-files", "--others", "--exclude-standard"],
-                               capture_output=True, text=True).stdout.split()
+    untracked = []
+    for flags in (["--others", "--exclude-standard"],
+                  ["--others", "--ignored", "--exclude-standard"]):
+        raw = subprocess.run(["git", "-C", d, "ls-files", "-z"] + flags, capture_output=True).stdout
+        untracked.extend(os.fsdecode(x) for x in raw.split(b"\0") if x)
     lines = [l[1:] for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++")]
-    for f in untracked:
-        if f.endswith((".md", ".txt", ".jsonl")) or f.startswith(".joggernaut/"):
+    for f in dict.fromkeys(untracked):
+        if f.endswith((".md", ".txt", ".jsonl")) or f.startswith(".joggernaut/") \
+                or "__pycache__" in f.split("/") or f.endswith(".pyc"):
             continue
         try:
-            lines += open("%s/%s" % (d, f)).read().splitlines()
+            lines += open(os.path.join(d, f), encoding="utf-8").read().splitlines()
         except (OSError, UnicodeDecodeError):
             pass
     return lines
