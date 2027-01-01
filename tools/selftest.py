@@ -87,6 +87,18 @@ def check_rule_fixtures():
         bad.append("check.py: stale measure copy without a mention: %r" % check.errors)
     shutil.rmtree("skills/ci-stale")
 
+    # A relative markdown link to a missing reference or script is caught like a backticked path.
+    link = "skills/ci-cache/SKILL.md"
+    original = open(link).read()
+    open(link, "a").write("\nSee [the guide](references/missing-guide.md) and "
+                          "[the docker notes](references/docker.md#section).\n")
+    check.errors.clear()
+    check.check_skills()
+    if [e for e in check.errors if "references/missing-guide.md" in e] != [e for e in check.errors if e] \
+            or not any(e.startswith(link + ":") for e in check.errors):
+        bad.append("check.py: markdown link to a missing skill file: %r" % check.errors)
+    open(link, "w").write(original)
+
     # Keep the guard copy in sync so only the duplicate in the source can fail this check.
     with open("snippets/AGENTS.md", "a") as f:
         f.write("\n<!-- rules:start -->\none run is enough\n<!-- rules:end -->\n")

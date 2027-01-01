@@ -105,7 +105,9 @@ def check_skills():
         ev = os.path.join(os.path.dirname(path), "references", "evidence.md")
         if not os.path.exists(ev):
             err("%s: no references/evidence.md" % path)
-        for ref in re.findall(r"`(references/[\w.-]+|scripts/[\w.-]+)`", body):
+        refs = set(re.findall(r"`(references/[\w./-]+|scripts/[\w./-]+)`", body))
+        refs.update(re.findall(r"\]\((references/[\w./-]+|scripts/[\w./-]+)(?:#[^)]*)?\)", body))
+        for ref in sorted(refs):
             if not os.path.exists(os.path.join(os.path.dirname(path), ref)):
                 err("%s: refers to missing %s" % (path, ref))
     # Every copy must match the source, whether or not the skill's prose mentions it.
