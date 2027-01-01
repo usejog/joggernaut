@@ -1202,6 +1202,16 @@ package = '<testsuite package="%s" name="s"><testcase name="x"/></testsuite>'
 r = two_reports(report % (package % "api" + package % "web"), report % (package % "web" + package % "web"))
 if r.returncode != 1 or "api" not in r.stdout:
     bad.append("tests: another package hid a missing test: " + r.stdout + r.stderr)
+# A failing case explains its suite's declared failure count; it is a new failure,
+# not also a new suite error.
+r = two_reports('<testsuite name="s"><testcase classname="k" name="x"/></testsuite>',
+                '<testsuite name="s" failures="1"><testcase classname="k" name="x"><failure/></testcase></testsuite>')
+if r.returncode != 1 or "new failure: r::s::k::x" not in r.stdout or "new suite error" in r.stdout:
+    bad.append("tests: a new failing test was also reported as a declared suite error\n" + r.stdout)
+r = two_reports('<testsuite name="s"><testcase classname="k" name="x"/></testsuite>',
+                '<testsuite name="s" failures="1"><testcase classname="k" name="x"/></testsuite>')
+if r.returncode != 1 or "new suite error: r::s::(declared failures no case explains)" not in r.stdout:
+    bad.append("tests: an unexplained declared failure was not reported as a suite error\n" + r.stdout)
 # An anonymous <testsuites> wrapper around a report is not part of its suite's identity.
 r = two_reports(
     '<testsuites><testsuite name="s" failures="1"><testcase classname="k" name="x"><failure/></testcase></testsuite></testsuites>',

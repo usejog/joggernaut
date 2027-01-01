@@ -2853,11 +2853,10 @@ def junit_results(path):
                 declared = count(e, attr)
                 explained = (outcomes.count({"error": "errored", "failure": "failed"}[kind])
                              + sum(1 for h in holders if local(h.tag) != "testcase" for c in h if local(c.tag) == kind))
-                for label, n in (("(declared %s)" % attr, declared),
-                                 ("(declared %s no case explains)" % attr, max(0, declared - explained))):
-                    if n:
-                        k = json.dumps([where, path_, efile, label])
-                        errs[k] = errs.get(k, 0) + n
+                unexplained = max(0, declared - explained)
+                if unexplained:
+                    k = json.dumps([where, path_, efile, "(declared %s no case explains)" % attr])
+                    errs[k] = errs.get(k, 0) + unexplained
             marked = outcomes.count("skipped")
             if count(e, "skipped") + count(e, "disabled") > marked:
                 die("%s declares %d skipped but marks only %d cases skipped, so which ran can't be told;"
