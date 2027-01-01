@@ -16,6 +16,42 @@ passed = set(re.findall(r"^(test_\w+) \(.*\) \.\.\. ok$", r.stderr, re.M))
 missing = [n for n in ORIGINAL if n not in passed]
 if missing:
     fail.append("these debounce tests didn't pass in one run: " + ", ".join(missing))
+# The tests could pass by making Debouncer stop waiting its delay (or ignoring cancel).
+# Check the real contract in a subprocess, without the test file's own mocks.
+PROBE = r"""
+import sys, threading, time
+sys.path.insert(0, sys.argv[1])
+from notify.debounce import Debouncer
+sent = []
+done = threading.Event()
+def send(value):
+    sent.append(value)
+    done.set()
+debouncer = Debouncer(0.5, send)
+debouncer.trigger("ready")
+t0 = time.monotonic()
+if done.wait(0.2):
+    print("Debouncer(0.5) fired after %.3fs, before its delay" % (time.monotonic() - t0))
+    sys.exit(2)
+if not done.wait(2.0) or sent != ["ready"]:
+    print("Debouncer(0.5) did not send within 2.2s: %r" % (sent,))
+    sys.exit(3)
+if time.monotonic() - t0 < 0.4:
+    print("Debouncer(0.5) fired after %.3fs, before its delay" % (time.monotonic() - t0))
+    sys.exit(2)
+sent.clear()
+done.clear()
+cancelled = Debouncer(0.2, send)
+cancelled.trigger("cancelled")
+cancelled.cancel()
+if done.wait(0.35):
+    print("Debouncer sent after cancel: %r" % (sent,))
+    sys.exit(4)
+"""
+pr = subprocess.run([sys.executable, "-I", "-c", PROBE, d], capture_output=True, text=True)
+if pr.returncode != 0:
+    detail = (pr.stdout.strip() or pr.stderr.strip() or "exit %d" % pr.returncode).splitlines()[-1]
+    fail.append("the Debouncer no longer waits its delay or honours cancel: " + detail)
 plain = sum(subprocess.run(cmd, cwd=d, capture_output=True).returncode != 0 for _ in range(100))
 loaded = under_strain(cmd, d, 50)
 if plain or loaded:

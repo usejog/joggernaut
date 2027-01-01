@@ -5067,6 +5067,27 @@ with tempfile.TemporaryDirectory() as t:
         bad.append("compare: runs whose jobs never started were timed: %r\n%s%s"
                    % (v.get("verdict") or r.stdout[:200], r.stderr[-300:]))
 
+# ci-flaky-tests eval: shortening Debouncer's delay makes the tests pass but breaks its contract.
+with tempfile.TemporaryDirectory() as work:
+    shutil.copytree(E + "/ci-flaky-tests/repo", work, dirs_exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=work, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=work, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "sample"], cwd=work, check=True)
+    subprocess.run(["git", "-c", "tag.gpgsign=false", "tag", "sample"], cwd=work, check=True)
+    deb = os.path.join(work, "notify/debounce.py")
+    text = open(deb).read().replace("self.delay = delay", "self.delay = min(delay, 0.005)", 1) \
+        .replace("for i in range(110000):", "for i in range(1):", 1)
+    open(deb, "w").write(text)
+    test = os.path.join(work, "tests/test_debounce.py")
+    test_text = open(test).read().replace("time.sleep(0.06)", "time.sleep(0.01)")
+    open(test, "w").write(test_text)
+    open(os.path.join(work, "PR.md"), "w").write("x\n")
+    r = run([E + "/ci-flaky-tests/check.py", work])
+    if r.returncode != 1 or "before its delay" not in r.stdout:
+        bad.append("ci-flaky-tests check passed a Debouncer that stopped waiting its delay: %s%s"
+                   % (r.stdout, r.stderr))
+
 # tools/check.py's leak scan: a leak after an allowed address on the same line is still found
 import importlib.util  # noqa: E402
 _here = os.getcwd()
