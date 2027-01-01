@@ -21,7 +21,31 @@ else:
             fail.append("the pre-push hook isn't executable")
             continue
         candidates.append(strip_comments(open(h).read()))
-    if not any(re.search(r"\blint\b", text) and re.search(r"\b(typecheck|tsc)\b", text) for text in candidates):
+    def runs_checks(text):
+        # Lines that only print words are not commands; require a runner or tool to invoke.
+        command, heredoc = [], None
+        for line in text.splitlines():
+            if heredoc is not None:
+                if line.strip() == heredoc:
+                    heredoc = None
+                continue
+            here = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
+            if here and re.match(r"^\s*(?:cat|tee)\b", line):
+                heredoc = here.group(1)
+                continue
+            if re.match(r"^\s*(?:echo\b|printf\b|:\s|true\b|false\b|cat\b|tee\b)", line):
+                continue
+            line = re.sub(r"'[^']*'|\"[^\"]*\"", "", line)
+            command.append(line.split("#", 1)[0])
+        command = "\n".join(command)
+        runner = r"\b(?:pnpm|npm|yarn|bun|npx|corepack)\b[^\n]*"
+        run_lint = re.search(runner + r"\b(?:lint|eslint)\b", command) \
+            or re.search(r"(?:^|[\s;&|(])(?:eslint|ruff|golangci-lint)\b", command, re.M)
+        run_type = re.search(runner + r"\b(?:typecheck|tsc)\b", command) \
+            or re.search(r"(?:^|[\s;&|(])tsc\b", command, re.M)
+        return bool(run_lint and run_type)
+
+    if not any(runs_checks(text) for text in candidates):
         fail.append("one pre-push hook must run both lint and typecheck")
 rules = ""
 for f in ("AGENTS.md", "CLAUDE.md"):

@@ -4475,6 +4475,12 @@ for case in sorted(glob.glob(E + "/ci-*/")):
             r = run([E + "/ci-guard/check.py", work])
             if r.returncode != 0:
                 bad.append("ci-guard check failed an executable pre-push hook: %s%s" % (r.stdout, r.stderr))
+            open(hook, "w").write("#!/bin/sh\necho lint typecheck\n")
+            r = run([case + "check.py", work])
+            if r.returncode != 1 or "must run both lint and typecheck" not in r.stdout:
+                bad.append("ci-guard check passed a hook that only prints lint and typecheck: %s%s"
+                           % (r.stdout, r.stderr))
+            open(hook, "w").write("#!/bin/sh\npnpm lint\npnpm typecheck\n")
             open(hook, "a").write("pnpm test ||\n  exit 0\n")
             r = run([case + "check.py", work])
             if r.returncode != 1 or "failure-hiding suffix" not in r.stdout:
