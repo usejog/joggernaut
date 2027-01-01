@@ -2818,19 +2818,28 @@ def junit_results(path):
                     pass
             die("%s: unreadable %s count. The comparison is unverified" % (f, k))
 
-        for e in containers:
+        def total_path(e):
             # The container's whole ancestry, each with the file it names: same-name suites
-            # under parents that name different files are different containers.
-            # Anonymous wrappers are transparent to named descendants. Their own
-            # totals and errors still belong to a particular level in the report.
-            anonymous = local(e.tag) == "testsuites" and not named(e)
-            chain, x = [], e
+            # under parents that name different files are different containers. An anonymous
+            # <testsuites> wrapper around one named container takes that container's path, so
+            # adding the wrapper doesn't rename its totals; nested anonymous wrappers stay
+            # distinguishable by their own level.
+            anon = local(e.tag) == "testsuites" and not named(e)
+            target = e
+            if anon:
+                kids = [x for x in e if local(x.tag) in ("testsuite", "testsuites")]
+                if len(kids) == 1 and not (local(kids[0].tag) == "testsuites" and not named(kids[0])):
+                    target, anon = kids[0], False
+            chain, x = [], target
             while x is not None:
                 tag = local(x.tag)
-                if tag == "testsuite" or (tag == "testsuites" and (anonymous or named(x))):
+                if tag == "testsuite" or (tag == "testsuites" and (anon or named(x))):
                     chain.append(container(x))
                 x = parent.get(x)
-            path_ = chain[::-1]
+            return chain[::-1]
+
+        for e in containers:
+            path_ = total_path(e)
             efile = e.get("file") or ""
             if local(e.tag) == "testsuites":
                 for c in e:

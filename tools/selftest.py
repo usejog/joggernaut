@@ -1208,6 +1208,17 @@ r = two_reports(
     '<testsuite name="s" failures="1"><testcase classname="k" name="x"><failure/></testcase></testsuite>')
 if r.returncode != 0:
     bad.append("tests: an anonymous <testsuites> wrapper changed the suite's error key\n" + r.stdout + r.stderr)
+# Wrapper's own declared totals and unexplained errors belong to the reported suite.
+r = two_reports(
+    '<testsuite name="s" tests="2"><testcase classname="k" name="x"/></testsuite>',
+    '<testsuites tests="2"><testsuite name="s"><testcase classname="k" name="x"/></testsuite></testsuites>')
+if r.returncode != 0 or "tests kept" not in r.stdout:
+    bad.append("tests: a wrapper's declared total changed the subtotal identity\n" + r.stdout + r.stderr)
+r = two_reports(
+    '<testsuite name="s" errors="1"><testcase classname="k" name="x"/></testsuite>',
+    '<testsuites errors="1"><testsuite name="s"><testcase classname="k" name="x"/></testsuite></testsuites>')
+if r.returncode != 0:
+    bad.append("tests: a wrapper's unexplained declared error changed its identity\n" + r.stdout + r.stderr)
 nested = '<testsuites errors="%s"><testsuites errors="%s"><testsuite><testcase name="x"/></testsuite></testsuites></testsuites>'
 r = two_reports(nested % (2, 0), nested % (1, 1))
 if r.returncode != 1 or "new suite error" not in r.stdout:
