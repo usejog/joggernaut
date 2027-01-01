@@ -87,6 +87,25 @@ def check_rule_fixtures():
         bad.append("check.py: stale measure copy without a mention: %r" % check.errors)
     shutil.rmtree("skills/ci-stale")
 
+    # Every skill folder carries the shared measure.py, even if its prose no longer mentions it.
+    cache_md = open("skills/ci-cache/SKILL.md").read()
+    cache_py = open("skills/ci-cache/scripts/measure.py").read()
+    open("skills/ci-cache/SKILL.md", "w").write(cache_md.replace("measure.py", "measure script"))
+    os.remove("skills/ci-cache/scripts/measure.py")
+    check.errors.clear()
+    check.check_skills()
+    if not any("has no scripts/measure.py" in e for e in check.errors):
+        bad.append("check.py missed a skill folder with no scripts/measure.py: %r" % check.errors)
+    open("skills/ci-cache/SKILL.md", "w").write(cache_md)
+    open("skills/ci-cache/scripts/measure.py", "w").write(cache_py)
+    os.makedirs("skills/ci-empty")
+    check.errors.clear()
+    check.check_skills()
+    if check.errors != ["skills/ci-empty/ has no SKILL.md", "skills/ci-empty/ has no references/measuring.md",
+                        "skills/ci-empty/ has no scripts/measure.py"]:
+        bad.append("check.py missed a skill folder with no SKILL.md: %r" % check.errors)
+    os.rmdir("skills/ci-empty")
+
     # Keep the guard copy in sync so only the duplicate in the source can fail this check.
     with open("snippets/AGENTS.md", "a") as f:
         f.write("\n<!-- rules:start -->\none run is enough\n<!-- rules:end -->\n")

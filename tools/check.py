@@ -116,9 +116,13 @@ def check_skills():
     for g in glob.glob("skills/*/references/measuring.md"):
         if read_text(g) != guide:
             err("%s differs from skills/ci-measure/references/measuring.md" % g)
-    for d in glob.glob("skills/*/"):
+    for d in sorted(glob.glob("skills/*/")):
+        if not os.path.isfile(d + "SKILL.md"):
+            err("%s has no SKILL.md" % d)
         if not os.path.exists(d + "references/measuring.md"):
             err("%s has no references/measuring.md" % d)
+        if not os.path.isfile(d + "scripts/measure.py"):
+            err("%s has no scripts/measure.py" % d)
     snippet = "skills/ci-guard/references/agents-snippet.md"
     if read_text(snippet) != read_text("snippets/AGENTS.md"):
         err("%s differs from snippets/AGENTS.md" % snippet)
