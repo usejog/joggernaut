@@ -5067,6 +5067,34 @@ with tempfile.TemporaryDirectory() as t:
         bad.append("compare: runs whose jobs never started were timed: %r\n%s%s"
                    % (v.get("verdict") or r.stdout[:200], r.stderr[-300:]))
 
+# macOS resource forks (._*) beside saved answers and reports are metadata, not inputs.
+with tempfile.TemporaryDirectory() as t:
+    row = _run(31, [_job("test", 0, 1, 30)], 0)
+    _save_dir(t + "/saved", [row])
+    for name in ("runs.json", "jobs-%d.json" % row["id"]):
+        open(t + "/saved/._" + name, "wb").write(b"\x00\x05\x16\x07")
+    r = run([M, "split", "--runs-dir", t + "/saved", "--json"])
+    if r.returncode != 0 or json.loads(r.stdout or "{}").get("runs") != 1:
+        bad.append("split --runs-dir: a macOS resource-fork .json file broke reading\n" + r.stderr)
+    for side in ("before", "after"):
+        os.makedirs(t + "/" + side)
+        open(t + "/%s/report.xml" % side, "w").write(
+            '<testsuite name="s"><testcase classname="k" name="x"/></testsuite>')
+        open(t + "/%s/._report.xml" % side, "wb").write(b"\x00\x05\x16\x07")
+    r = run([M, "tests", "--before", t + "/before", "--after", t + "/after"])
+    if r.returncode != 0:
+        bad.append("tests: a macOS resource-fork .xml file broke the comparison\n" + r.stdout + r.stderr)
+    os.makedirs(t + "/reports/%d" % row["id"])
+    open(t + "/reports/%d/r.xml" % row["id"], "w").write(
+        '<testsuite name="s"><testcase classname="k" name="x"><failure/></testcase></testsuite>')
+    open(t + "/reports/%d/._r.xml" % row["id"], "wb").write(b"\x00\x05\x16\x07")
+    open(t + "/one.jsonl", "w").write(json.dumps(row) + "\n")
+    r = run([M, "flaky", "--in", t + "/one.jsonl", "--reports", t + "/reports", "--json"])
+    got = json.loads(r.stdout) if r.returncode == 0 else {}
+    if r.returncode != 0 or got.get("failed_runs_without_reports") or got.get("xml_not_junit") \
+            or len(got.get("tests") or []) != 1:
+        bad.append("flaky: a macOS resource-fork .xml file broke report reading\n" + r.stdout + r.stderr)
+
 # tools/check.py's leak scan: a leak after an allowed address on the same line is still found
 import importlib.util  # noqa: E402
 _here = os.getcwd()

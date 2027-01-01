@@ -415,7 +415,12 @@ def runs_from_dir(path, need_jobs=True):
 
     if not os.path.isdir(path):
         die("%s isn't a folder" % path)
-    files = sorted(os.path.join(root, f) for root, _, fs in os.walk(path) for f in fs if f.endswith(".json"))
+    files = []
+    for root, dirs, fs in os.walk(path):
+        # macOS resource forks (._*) can sit beside real files, especially on external volumes.
+        dirs[:] = [d for d in dirs if not d.startswith("._")]
+        files.extend(os.path.join(root, f) for f in fs if f.endswith(".json") and not f.startswith("._"))
+    files.sort()
     if not files:
         die("no .json files in %s; save GitHub's answers there as references/measuring.md says" % path)
     runs, jobs, job_total, notes, earlier = {}, {}, {}, [], {}
@@ -2656,9 +2661,10 @@ def cmd_compare(a):
 
 def junit_files(path):
     if os.path.isdir(path):
-        for root, _, files in os.walk(path):
+        for root, dirs, files in os.walk(path):
+            dirs[:] = [d for d in dirs if not d.startswith("._")]
             for f in sorted(files):
-                if f.endswith(".xml"):
+                if f.endswith(".xml") and not f.startswith("._"):
                     yield os.path.join(root, f)
     else:
         yield path
@@ -3024,8 +3030,11 @@ def failed_tests(folder, workflow, identities, short=False):
     dirs = {int(m.group(1)) for x in listed if os.path.isdir(os.path.join(folder, x))
             for m in [re.match(r"^attempt[-_ ]?(\d+)$", x, re.I)] if m}
 
-    for root, _, files in os.walk(folder):
+    for root, subdirs, files in os.walk(folder):
+        subdirs[:] = [d for d in subdirs if not d.startswith("._")]
         for f in sorted(files):
+            if f.startswith("._"):
+                continue
             path = os.path.join(root, f)
             if f == "failed.txt":
                 # Named by the artifact folder it sits in (a matrix leg's), as JUnit tests are.
