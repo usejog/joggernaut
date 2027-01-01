@@ -5067,6 +5067,33 @@ with tempfile.TemporaryDirectory() as t:
         bad.append("compare: runs whose jobs never started were timed: %r\n%s%s"
                    % (v.get("verdict") or r.stdout[:200], r.stderr[-300:]))
 
+# A job cancelled while waiting for a runner has timestamps but never ran: it is not
+# work in run walls, slowest paths, cohorts, job medians or compare timings.
+with tempfile.TemporaryDirectory() as t:
+    def queued_cancel(i, test_done, cancel_done):
+        t0 = i * 1000
+        queued = _job("cleanup", t0 + test_done + 1, t0 + test_done + 2, t0 + cancel_done,
+                      conclusion="cancelled")
+        queued.update(labels=["ubuntu-latest"], runner_name=None, steps=[])
+        return _run(i, [_job("test", t0, t0 + 1, t0 + test_done), queued], t0)
+    one = queued_cancel(1, 60, 130)
+    if mm.run_wall(one) != 60:
+        bad.append("no-work jobs: a queued-cancelled job set the run's wall: %r" % mm.run_wall(one))
+    chain, parts, _ = mm.path_split(one)
+    if [j["name"] for j in chain] != ["test"] or abs(sum(parts.values()) - 60) > 1e-6:
+        bad.append("no-work jobs: a queued-cancelled job was on the slowest path: %r %r"
+                   % ([j["name"] for j in chain], parts))
+    open(t + "/one.jsonl", "w").write(json.dumps(one) + "\n")
+    got = json.loads(run([M, "split", "--in", t + "/one.jsonl", "--json"]).stdout or "{}")
+    if got.get("wait_median") != 60 or [x["job"] for x in got.get("jobs", [])] != ["CI / test"]:
+        bad.append("split: a queued-cancelled job was reported as work: %r %r"
+                   % (got.get("wait_median"), got.get("jobs")))
+    before = [queued_cancel(100 + i, 100, 300 + i) for i in range(5)]
+    after = [queued_cancel(200 + i, 50, 400 + i) for i in range(5)]
+    v, r = _cmp(t, before, after)
+    if v.get("verdict_code") != "faster" or v.get("before_median") != 100 or v.get("after_median") != 50:
+        bad.append("compare: queued-cancelled jobs changed the timed runs: %r %s" % (v, r.stderr[-200:]))
+
 # tools/check.py's leak scan: a leak after an allowed address on the same line is still found
 import importlib.util  # noqa: E402
 _here = os.getcwd()

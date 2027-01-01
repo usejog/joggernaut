@@ -911,7 +911,7 @@ def latest_jobs(run):
 
 def run_wall(run):
     """Run start to the last job that ran and finished, or None when no job ran."""
-    jobs = [j for j in latest_jobs(run) if executed(j) and j.get("completed_at")]
+    jobs = [j for j in latest_jobs(run) if performed(j) and j.get("completed_at")]
     if not jobs:
         return None
     start = run.get("run_started_at") or run.get("created_at")
@@ -965,7 +965,7 @@ def this_attempt(run):
     leave them out. A skipped job never ran, even when it has timestamps."""
     start = ts(run.get("run_started_at") or run.get("created_at"))
     return [j for j in latest_jobs(run)
-            if executed(j) and ts(j.get("started_at")) >= start - LINK_EARLY]
+            if performed(j) and ts(j.get("started_at")) >= start - LINK_EARLY]
 
 
 def path_split(run, pattern=None):
@@ -1080,13 +1080,13 @@ def cohorts(ok_runs):
     times = {}
     for r in ok_runs:
         for j in latest_jobs(r):
-            if executed(j) and j.get("completed_at"):
+            if performed(j) and j.get("completed_at"):
                 times.setdefault("%s / %s" % (r.get("name"), j.get("name")), []).append(
                     secs(j.get("started_at"), j.get("completed_at")) or 0.0)
     rank = {k: median(v) for k, v in times.items()}
     groups = {}
     for r in ok_runs:
-        ran = {"%s / %s" % (r.get("name"), j.get("name")) for j in latest_jobs(r) if executed(j)}
+        ran = {"%s / %s" % (r.get("name"), j.get("name")) for j in latest_jobs(r) if performed(j)}
         ran &= set(rank)
         key = min(ran, key=lambda k: (-rank[k], k)) if ran else "(no job ran)"
         groups.setdefault(key, []).append(r)
@@ -1111,10 +1111,7 @@ def executions(r):
     for j in r.get("jobs", []):
         if j.get("conclusion") == "skipped":
             continue  # a skipped job never ran, even if its timestamps span time
-        # A job cancelled in the queue can have both timestamps without ever using a
-        # runner. Keep older records with no runner field and jobs whose steps did run.
-        if (j.get("conclusion") == "cancelled" and "runner_name" in j and not j["runner_name"]
-                and not any(s.get("started_at") and s.get("conclusion") != "skipped" for s in j.get("steps", []))):
+        if never_ran(j):
             continue
         if j.get("id") is not None and (j["id"], j.get("run_attempt", 1)) in seen:
             continue  # the same job twice (pages that overlapped)
@@ -1379,8 +1376,8 @@ def cmd_split(a):
         spans = {}
         fresh = {id(j) for j in this_attempt(r)}
         for j in latest_jobs(r):
-            if not executed(j):
-                continue  # a skipped job took no time; counting it as 0 would halve a median
+            if not performed(j):
+                continue  # a skipped or queue-cancelled job took no time; counting it as 0 would halve a median
             key = "%s / %s" % (r.get("name"), j.get("name"))
             js = job_split(j, a.setup_pattern)
             if id(j) not in fresh or not j.get("created_at"):
@@ -1776,6 +1773,19 @@ def executed(j):
     return j.get("conclusion") != "skipped" and bool(j.get("started_at"))
 
 
+def never_ran(j):
+    """A job cancelled while it waited for a runner: GitHub can give it both timestamps
+    without a runner name; keep older records with no runner field and jobs whose steps ran."""
+    return (j.get("conclusion") == "cancelled" and "runner_name" in j and not j["runner_name"]
+            and not any(s.get("started_at") and s.get("conclusion") != "skipped"
+                        for s in j.get("steps", [])))
+
+
+def performed(j):
+    """A job that used a runner: not skipped and not cancelled while queued."""
+    return executed(j) and not never_ran(j)
+
+
 def on_a_runner(j):
     """A job that ran on a runner: GitHub gives a job cancelled while it waited a start time
     but no runner name, so it says nothing about where pushes ran."""
@@ -1884,7 +1894,7 @@ def timed_runs(runs, a, side, excluded, cache, keep=None):
                             # clock is read first, as main read it: an unreadable one stops.)
                             why, d = "job %s has no start time" % a.job, None
             else:
-                if not any(executed(j) for j in latest_jobs(r)):
+                if not any(performed(j) for j in latest_jobs(r)):
                     why = "no job started"
                 else:
                     d = run_wall(r)
@@ -2450,7 +2460,7 @@ def cmd_compare(a):
     # the two, move a median with the mix, so the verdict says so.
     # As for job sets, --end is on the run's clock: a step in another job can move this end.
     own_only = a.job and not a.end
-    timed_jobs = lambda r, j: [j] if own_only else [x for x in latest_jobs(r) if executed(x)]
+    timed_jobs = lambda r, j: [j] if own_only else [x for x in latest_jobs(r) if performed(x)]
 
     def ran_steps(job):
         # Number namesakes before dropping skips, as in step_times: two steps
