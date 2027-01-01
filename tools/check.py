@@ -180,11 +180,65 @@ def check_leaks():
 
 def check_manifests():
     import json
-    for p in (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "gemini-extension.json"):
+    paths = (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", "gemini-extension.json")
+    docs = {}
+    for p in paths:
         try:
-            json.loads(read_text(p))
-        except Exception as e:  # noqa: BLE001
+            docs[p] = json.loads(read_text(p))
+        except (OSError, ValueError) as e:
             err("%s: %s" % (p, e))
+    plugin, mart, gem = (docs.get(p) for p in paths)
+
+    def text_field(path, doc, key):
+        value = doc.get(key) if isinstance(doc, dict) else None
+        if not isinstance(value, str) or not value.strip():
+            err("%s: needs a non-empty string %s" % (path, key))
+            return None
+        return value
+
+    if paths[0] in docs:
+        text_field(paths[0], plugin, "name")
+        text_field(paths[0], plugin, "version")
+    if paths[2] in docs:
+        text_field(paths[2], gem, "name")
+        text_field(paths[2], gem, "version")
+    if isinstance(plugin, dict) and isinstance(gem, dict):
+        pv, gv = plugin.get("version"), gem.get("version")
+        if isinstance(pv, str) and pv and isinstance(gv, str) and gv and gv != pv:
+            err("%s: version %r differs from plugin.json (%r)" % (paths[2], gv, pv))
+    if paths[1] in docs:
+        entries = mart.get("plugins") if isinstance(mart, dict) else None
+        if not isinstance(entries, list) or not entries:
+            err("%s: expected a non-empty plugins list" % paths[1])
+        else:
+            for i, entry in enumerate(entries):
+                if not isinstance(entry, dict) or not isinstance(entry.get("name"), str) \
+                        or not entry["name"].strip() or not isinstance(entry.get("version"), str) \
+                        or not entry["version"].strip():
+                    err("%s: plugin entry %d needs a non-empty name and version" % (paths[1], i))
+            if isinstance(plugin, dict) and isinstance(plugin.get("name"), str) and plugin["name"].strip():
+                matches = [e for e in entries if isinstance(e, dict) and e.get("name") == plugin["name"]]
+                if not matches:
+                    err("%s: has no entry for plugin %r" % (paths[1], plugin["name"]))
+                for e in matches:
+                    if e.get("version") != plugin.get("version"):
+                        err("%s: plugin %r version %r differs from plugin.json (%r)"
+                            % (paths[1], plugin["name"], e.get("version"), plugin.get("version")))
+    if isinstance(plugin, dict) and isinstance(plugin.get("version"), str) and plugin["version"].strip():
+        for path in sorted(glob.glob("skills/*/SKILL.md")):
+            fm, _ = frontmatter(read_text(path))
+            if not fm:
+                continue
+            version = None
+            for line in (fm.get("metadata") or "").splitlines():
+                m = re.match(r"\s*version:\s*(.*?)\s*$", line)
+                if m:
+                    version = m.group(1)
+                    if len(version) >= 2 and version[0] == version[-1] and version[0] in "'\"":
+                        version = version[1:-1]
+            if version is not None and version != plugin["version"]:
+                err("%s: metadata version %r differs from plugin.json (%r)"
+                    % (path, version, plugin["version"]))
 
 
 if __name__ == "__main__":

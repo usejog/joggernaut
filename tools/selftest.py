@@ -95,6 +95,30 @@ def check_rule_fixtures():
     if r.returncode != 1 or "FAIL snippets/AGENTS.md:" not in r.stdout:
         bad.append("check.py: duplicate source rules: " + r.stdout + r.stderr)
 
+    # Manifest and skill metadata versions must agree, and the marketplace must name the plugin.
+    def bad_manifest(case, path, old, new, want):
+        original = open(path).read()
+        changed = original.replace(old, new, 1)
+        if changed == original:
+            bad.append("check.py manifests: %s test fixture did not change %s" % (case, path))
+            return
+        open(path, "w").write(changed)
+        check.errors.clear()
+        check.check_manifests()
+        hits = [e for e in check.errors if want in e]
+        if not hits:
+            bad.append("check.py manifests: %s: %r" % (case, check.errors))
+        open(path, "w").write(original)
+
+    bad_manifest("marketplace version", ".claude-plugin/marketplace.json",
+                 '"version": "0.4.0"', '"version": "9.9.9"', "marketplace.json")
+    bad_manifest("gemini version", "gemini-extension.json",
+                 '"version": "0.4.0"', '"version": "9.9.9"', "gemini-extension.json")
+    bad_manifest("plugin name", ".claude-plugin/plugin.json",
+                 '"name": "jog"', '"name": "other"', "no entry for plugin")
+    bad_manifest("skill version", "skills/ci-cache/SKILL.md",
+                 'version: "0.4.0"', 'version: "9.9.9"', "skills/ci-cache/SKILL.md")
+
 
 with tempfile.TemporaryDirectory() as t:
     for folder in ("skills", "snippets", ".claude-plugin"):
