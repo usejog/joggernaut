@@ -413,6 +413,40 @@ def runs_from_dir(path, need_jobs=True):
         if index.setdefault(item["id"], item) != item:
             die("%s: copies of %s %d disagree; save the pages again" % (path, kind, item["id"]))
 
+    def raw_problem(item, kind):
+        if kind == "run":
+            if "run_attempt" in item and type(item["run_attempt"]) is not int:
+                return "has a malformed run_attempt"
+            if item.get("created_at") is not None and not isinstance(item.get("created_at"), str):
+                return "has a malformed created_at"
+            commit = item.get("head_commit")
+            if commit is not None and (not isinstance(commit, dict)
+                                       or not (commit.get("message") is None or isinstance(commit.get("message"), str))):
+                return "has a malformed head_commit"
+            repo = item.get("head_repository")
+            if repo is not None and (not isinstance(repo, dict)
+                                     or not (repo.get("full_name") is None or isinstance(repo.get("full_name"), str))):
+                return "has a malformed head_repository"
+            prs = item.get("pull_requests")
+            if prs is not None:
+                if not isinstance(prs, list) or any(not isinstance(p, dict) for p in prs):
+                    return "has a malformed pull_requests list"
+                for p in prs:
+                    base = p.get("base")
+                    if base is not None and (not isinstance(base, dict)
+                                             or not (base.get("ref") is None or isinstance(base.get("ref"), str))):
+                        return "has a malformed pull request base"
+        else:
+            if "run_attempt" in item and type(item["run_attempt"]) is not int:
+                return "has a malformed run_attempt"
+            steps = item.get("steps")
+            if steps is not None and (not isinstance(steps, list) or any(not isinstance(s, dict) for s in steps)):
+                return "has malformed steps"
+            labels = item.get("labels")
+            if labels is not None and (not isinstance(labels, list) or any(not isinstance(x, str) for x in labels)):
+                return "has malformed labels"
+        return None
+
     if not os.path.isdir(path):
         die("%s isn't a folder" % path)
     files = sorted(os.path.join(root, f) for root, _, fs in os.walk(path) for f in fs if f.endswith(".json"))
@@ -432,6 +466,9 @@ def runs_from_dir(path, need_jobs=True):
             if isinstance(v, dict) and "workflow_runs" in v:
                 for r in v["workflow_runs"]:
                     keep(runs, r, "run")
+                    problem = raw_problem(r, "run")
+                    if problem:
+                        die("%s: run %d %s; save GitHub's answers again" % (f, r["id"], problem))
                     listed.add(r["id"])
                 total = max(total or 0, v.get("total_count") or 0)
             elif isinstance(v, dict) and "jobs" in v:
@@ -443,9 +480,13 @@ def runs_from_dir(path, need_jobs=True):
                     jobs.setdefault(rid, {})
                     job_total[rid] = max(job_total.get(rid, 0), v.get("total_count") or 0)
                 for j in v["jobs"]:
-                    if not isinstance(j, dict) or "run_id" not in j or "id" not in j:
+                    if not isinstance(j, dict) or "run_id" not in j or "id" not in j \
+                            or type(j["run_id"]) is not int or type(j["id"]) is not int:
                         die("%s: a job without run_id or id; save each answer as gh api prints it" % f)
                     keep(jobs.setdefault(j["run_id"], {}), j, "job")
+                    problem = raw_problem(j, "job")
+                    if problem:
+                        die("%s: job %d %s; save GitHub's answers again" % (f, j["id"], problem))
                     job_total[j["run_id"]] = max(job_total.get(j["run_id"], 0), v.get("total_count") or 0)
             elif isinstance(v, dict) and "conclusion" in v and all(isinstance(v.get(k), int) for k in ("id", "run_attempt")):
                 attempts = earlier.setdefault(v["id"], {})

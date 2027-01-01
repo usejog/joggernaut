@@ -5067,6 +5067,28 @@ with tempfile.TemporaryDirectory() as t:
         bad.append("compare: runs whose jobs never started were timed: %r\n%s%s"
                    % (v.get("verdict") or r.stdout[:200], r.stderr[-300:]))
 
+# Malformed nested fields in saved GitHub answers stop with a clear message, not a traceback.
+with tempfile.TemporaryDirectory() as t:
+    row = _run(41, [_job("test", 0, 1, 30)], 0)
+    for label, field, value in (("head_commit", "head_commit", "oops"),
+                                ("head_repository", "head_repository", "oops"),
+                                ("pull_requests", "pull_requests", "oops"),
+                                ("run_attempt", "run_attempt", "2"),
+                                ("steps", "steps", {"not": "a list"}),
+                                ("labels", "labels", "not a list")):
+        raw, jobs = _raw(row)
+        if field in ("steps", "labels"):
+            jobs[0][field] = value
+        else:
+            raw[field] = value
+        d = t + "/" + label
+        os.makedirs(d)
+        json.dump({"total_count": 1, "workflow_runs": [raw]}, open(d + "/runs.json", "w"))
+        json.dump({"total_count": len(jobs), "jobs": jobs}, open(d + "/jobs-1.json", "w"))
+        r = run([M, "split", "--runs-dir", d, "--json"])
+        if r.returncode != 2 or "malformed" not in r.stderr or "Traceback" in r.stderr:
+            bad.append("split --runs-dir: malformed saved %s: %r\n%s" % (label, r.stdout[:200], r.stderr))
+
 # tools/check.py's leak scan: a leak after an allowed address on the same line is still found
 import importlib.util  # noqa: E402
 _here = os.getcwd()
