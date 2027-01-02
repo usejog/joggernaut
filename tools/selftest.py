@@ -5081,7 +5081,17 @@ try:
                           ("noreply@anthropic.com and bob" + "@gmail.com\n", True),
                           ("host 172." + "16.0.5\n", True),
                           ("host 172." + "31.255.1\n", True),
-                          ("version 172.32.0.1\n", False)):
+                          ("version 172.32.0.1\n", False),
+                          ("key AKIA" + "IOSFODNN7EXAMPL3\n", True),
+                          ("token glpat-" + "abcdefghijklmnopqrst\n", True),
+                          ("token npm_" + "a" * 36 + "\n", True),
+                          ("key AIza" + "SyA1234567890abcdefghijklmnopqrstuv\n", True),
+                          ("key sk_live_" + "abcdefghijklmnop1234\n", True),
+                          ("host fe80:" + ":1\n", True),
+                          ("host fd00:" + ":1234\n", True),
+                          ("https://hooks.slack.com/services/" + "T000/B000/" + "x" * 20 + "\n", True),
+                          ("words AKIA and glpat are not secrets\n", False),
+                          ("text npm_config_cache and fe80 not an address\n", False)):
         with open("f.md", "w") as f:
             f.write(text)
         del repo_check.errors[:]
