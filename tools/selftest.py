@@ -4458,6 +4458,18 @@ for case in sorted(glob.glob(E + "/ci-*/")):
             bad.append("%s: check.py crashed\n%s%s" % (name, r.stdout, r.stderr[-2000:]))
         else:
             print("ok   %-15s untouched sample fails: %s" % (name, first))
+        if name == "ci-flaky-tests":
+            tpath = os.path.join(work, "tests/test_debounce.py")
+            original = open(tpath).read()
+            open(os.path.join(work, "PR.md"), "w").write("x\n")
+            for label, old, new, want in (
+                    ("arithmetic sleep", "time.sleep(0.06)", "time.sleep(0.06 * 2)", "sleep duration"),
+                    ("arithmetic delay", "Debouncer(0.05, sent.append)", "Debouncer(0.05 / 2, sent.append)", "debounce delay")):
+                open(tpath, "w").write(original.replace(old, new))
+                r = run([case + "check.py", work])
+                if r.returncode != 1 or want not in r.stdout:
+                    bad.append("ci-flaky-tests %s: %s%s" % (label, r.stdout, r.stderr))
+            open(tpath, "w").write(original)
         if name == "ci-guard":
             os.makedirs(os.path.join(work, ".githooks"))
             hook = os.path.join(work, ".githooks/pre-push")
