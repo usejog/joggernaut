@@ -5175,6 +5175,11 @@ try:
     repo_check.check_evidence()
     if repo_check.errors:
         bad.append("check.py evidence check rejected a valid row: %r" % repo_check.errors)
+    open(ev_path, "w").write("| Source | What it reports | Grade |\n|---|---|---|\n")
+    del repo_check.errors[:]
+    repo_check.check_evidence()
+    if not any("no graded evidence rows" in e for e in repo_check.errors):
+        bad.append("check.py accepted an evidence file with no rows: %r" % repo_check.errors)
 finally:
     os.chdir(_here)
     shutil.rmtree(_ev_dir)
