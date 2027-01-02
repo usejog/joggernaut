@@ -2014,6 +2014,7 @@ def cmd_compare(a):
     ta, omitted_a, cache_a = timed_runs(ra, a, "after", excluded, cache, ran_job)
     cb, ca = [x[0] for x in tb], [x[0] for x in ta]
     before, after = [x[1] for x in tb], [x[1] for x in ta]
+    fewer = min(len(before), len(after))
     if a.ran and not any(asked_ran(r) for r in rb + ra if workflow_matches(r, a.workflow)):
         die("no run ran a job named %r" % a.ran)
     # The selection the failure check reads: every run of the workflow and event, any
@@ -2050,10 +2051,11 @@ def cmd_compare(a):
     key = lambda j: (runner_key(j), None)
     gkey = lambda j: (runner_key(j), j.get("runner_group_id"))
     show = lambda k: show_runner(k[0]) + (" (runner group %s)" % k[1] if k[1] is not None else "")
-    # A side with no timed run has nothing to compare: not enough runs, which comes before
-    # any check that the two sides are comparable.
+    # A side with fewer runs than a verdict needs has nothing to compare: not enough runs,
+    # which comes before any check that the two sides are comparable.
     comparable = bool(cb and ca)
-    if comparable and not a.label:
+    enough = fewer >= a.min_runs
+    if comparable and enough and not a.label:
         # Where the compared pushes were routed, failed and cancelled runs included (a pool
         # only failed runs used still shows the pushes were routed differently).
         named = lambda j: not a.job or j.get("name") == a.job
@@ -2094,7 +2096,7 @@ def cmd_compare(a):
                     first.setdefault((j.get("name"), k), r)
         return seen, first
     (jb, fb_), (ja, fa_) = job_labels(rb), job_labels(ra)
-    if comparable:
+    if comparable and enough:
         for side, seen, first in (("before", jb, fb_), ("after", ja, fa_)):
             for (name, _), sets in seen.items():
                 if len(sets) > 1:
@@ -2109,7 +2111,7 @@ def cmd_compare(a):
                                                    for k in sorted(seen[(name, by_label)], key=str))
                 die("job %r ran on %s before and %s after; a runner change isn't a code speedup"
                     % (name, at(jb, fb_), at(ja, fa_)))
-    if comparable and (not a.job or a.end):
+    if comparable and enough and (not a.job or a.end):
         # Timing whole runs, or a job's end on the run's clock (the jobs before it count):
         # every routed run must have run on the same set of runners, or a shift between pools
         # (under differently named jobs) could pass for a speedup.
@@ -2150,7 +2152,7 @@ def cmd_compare(a):
             "after": [{"jobs": list(k), "runs": n} for k, n in ma_]}
     # --job --end times a job on the run's clock, so the jobs before it count too: the same rule.
     # --ran must leave one set a side too: runs that ran `build` can still differ in what else ran.
-    mixed = comparable and (not a.job or a.end) and (len(mcb) > 1 or len(mca) > 1)
+    mixed = comparable and enough and (not a.job or a.end) and (len(mcb) > 1 or len(mca) > 1)
     if mixed:
         # Only the before side's sets are shown, so the workload is chosen without the after times.
         show = "; ".join("%d runs ran %s" % (n, ", ".join(k) or "no job") for k, n in mcb[:4]) + (
@@ -2180,7 +2182,6 @@ def cmd_compare(a):
     what = (("job %s, run start to its end" if a.end else "job %s") % a.job) if a.job else "run (start to last job done)"
     if a.ran:
         what += ", runs that ran job %s" % a.ran
-    fewer = min(len(before), len(after))
     before_tail, after_tail = tails(before, after)
     res = {"measure": what, "before_runs": len(before), "after_runs": len(after),
            "before_median": median(before), "after_median": median(after),
@@ -2489,7 +2490,8 @@ def cmd_compare(a):
         return ran, tuple(sorted(extra.items()))
     inner = [("steps", steps_of)] + ([("tests", tests_of)] if a.tests else [])
     # Each side's sets, read once (a test report is parsed once per timed run).
-    sets = {k: ({f(r, j) for r, _, j in tb}, {f(r, j) for r, _, j in ta}) for k, f in inner} if comparable else {}
+    sets = {k: ({f(r, j) for r, _, j in tb}, {f(r, j) for r, _, j in ta}) for k, f in inner} \
+        if comparable and enough else {}
     res["work_sets"] = {k: [len(b), len(a_)] for k, (b, a_) in sets.items()}
     # Within a side, the timed runs did different work: a median moves with the mix. One set a
     # side but not the same: the change changed the work, which the workflow's diff must explain;

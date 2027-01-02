@@ -3462,6 +3462,22 @@ with tempfile.TemporaryDirectory() as t:
     v, r = _cmp(t, before, after, "--ran", "lint", "--job", "lint")
     if v.get("verdict_code") != "not_enough_runs":
         bad.append("compare #39: a new job should be not enough runs: %r" % (v.get("verdict") or v))
+    # A short window is "not enough runs" before any comparability refusal: mixed job sets
+    # or runner labels on fewer than 5 timed runs a side must not hide that, nor ask for
+    # test reports the verdict cannot use yet.
+    short_b = [_cr(9301 + i, [_J("test", 0, 100)]) for i in range(3)]
+    mixed_a = [_cr(9401, [_J("test", 0, 50)]), _cr(9402, [_J("test", 0, 50), _J("lint", 0, 20)]),
+               _cr(9403, [_J("test", 0, 50), _J("lint", 0, 20)])]
+    v, r = _cmp(t, short_b, mixed_a)
+    if r.returncode != 0 or v.get("verdict_code") != "not_enough_runs" or v.get("before_median") is not None:
+        bad.append("compare: a short mixed window should be not enough runs: %r %r" % (v, r.stderr))
+    relabel = [_cr(9501 + i, [_J("test", 0, 50, labels=("other",))]) for i in range(3)]
+    v, r = _cmp(t, short_b, relabel)
+    if r.returncode != 0 or v.get("verdict_code") != "not_enough_runs":
+        bad.append("compare: a short window on another runner should be not enough runs: %r %r" % (v, r.stderr))
+    v, r = _cmp(t, short_b, mixed_a[:3], "--tests", t + "/no-reports")
+    if r.returncode != 0 or v.get("verdict_code") != "not_enough_runs":
+        bad.append("compare: a short --tests window should not demand reports: %r %r" % (v, r.stderr))
     # #39: routing behind --job --label (and whole runs): which runs reach the runner moved.
     for flags in (["--job", "test", "--label", "fast"], ["--label", "fast"]):
         def routed(base_id, off, secs):
