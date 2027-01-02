@@ -2877,6 +2877,19 @@ t_ = (got or {"tests": []})["tests"]
 if (len(t_) != 1 or t_[0]["failed_runs"] != 2 or t_[0]["alone_on_pull_requests"] != 2
         or not any("coverage.xml" in x for x in got["xml_not_junit"])):
     bad.append("flaky: artifact folders, retries or a non-JUnit XML misread: %r\n%s" % (got, r.stderr))
+# A report file that can't be parsed could have held either result: it is named, and its
+# run gives no pass evidence, so a failure between passes can't stand alone through it.
+rows = [_fr(i, i + 1, i not in (2, 4)) for i in range(6)]
+reps = {}
+for i, x in enumerate(rows):
+    reps[x["id"]] = {"r.xml": _rep("f" if i in (2, 4) else "p")}
+for i in (1, 3):
+    reps[rows[i]["id"]]["bad.xml"] = '<testsuite name="s"><testcase name="T">'
+got, r = _flaky_rows(rows, reps)
+t_ = (got or {"tests": []})["tests"]
+if (len(t_) != 1 or t_[0]["failed_runs"] != 2 or t_[0]["alone_on_pull_requests"] != 0
+        or len(got.get("xml_unreadable", [])) != 2 or got.get("xml_not_junit") != []):
+    bad.append("flaky: an unreadable report didn't withhold pass evidence: %r\n%s" % (got, r.stderr))
 # The same broken release branch read with no bases recorded (saved answers of closed pull
 # requests): each unplaced pull request is lined up alone, so none stands alone.
 rows, reps = [], {}

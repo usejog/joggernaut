@@ -3004,6 +3004,7 @@ def failed_tests(folder, workflow, identities, short=False):
     and the report's file name are left out, so the same test matches across runs. With short,
     names are the leg and the test's name. Each name must identify one test per workflow."""
     failed, passed, skipped, found, txt, junit = set(), set(), [], False, set(), set()
+    unreadable = []  # XML or failed.txt files that couldn't be read; passes from this run aren't evidence
     attempts = {}  # attempt number: (failed, passed), for reports under attempt-N folders
     # A file's leg: its artifact folders, numbered and attempt folders left out and shard
     # numbers blanked, the same for JUnit reports and failed.txt.
@@ -3029,9 +3030,13 @@ def failed_tests(folder, workflow, identities, short=False):
             path = os.path.join(root, f)
             if f == "failed.txt":
                 # Named by the artifact folder it sits in (a matrix leg's), as JUnit tests are.
+                try:
+                    with open(path, encoding="utf-8") as fh:
+                        names = {"::".join(x for x in (leg(path), l.strip()) if x) for l in fh if l.strip()}
+                except (OSError, UnicodeDecodeError):
+                    unreadable.append(os.path.relpath(path, folder))
+                    continue
                 found = True
-                with open(path, encoding="utf-8") as fh:
-                    names = {"::".join(x for x in (leg(path), l.strip()) if x) for l in fh if l.strip()}
                 failed.update(names)
                 txt.update(names)
                 if attempt_of(path) is not None:
@@ -3041,10 +3046,11 @@ def failed_tests(folder, workflow, identities, short=False):
                 continue
             try:
                 root_ = ET.parse(path).getroot()
-            except ET.ParseError:
-                root_ = None
+            except (ET.ParseError, OSError):
+                unreadable.append(os.path.relpath(path, folder))
+                continue
             # Not JUnit (coverage.xml, say), or JUnit with no cases: no evidence; named, not read.
-            if (root_ is None or local(root_.tag) not in ("testsuite", "testsuites")
+            if (local(root_.tag) not in ("testsuite", "testsuites")
                     or not any(local(e.tag) == "testcase" for e in root_.iter())):
                 skipped.append(os.path.relpath(path, folder))
                 continue
@@ -3087,9 +3093,9 @@ def failed_tests(folder, workflow, identities, short=False):
                     if att:
                         att[0].add(key)
     if not found:
-        return None, None, skipped, set(), set(), {}, dirs
+        return None, None, skipped, set(), set(), {}, dirs, unreadable
     # Attempts with a report read (JUnit or failed.txt): a folder of coverage alone is no report.
-    return failed, passed - failed, skipped, txt, junit, {n: p - f for n, (f, p) in attempts.items()}, dirs
+    return failed, passed - failed, skipped, txt, junit, {n: p - f for n, (f, p) in attempts.items()}, dirs, unreadable
 
 
 def cmd_flaky(a):
@@ -3122,7 +3128,7 @@ def cmd_flaky(a):
         return wf, (ev, bases[0])
     if not os.path.isdir(a.reports):
         die("%s isn't a folder" % a.reports)
-    reports, empty, not_junit, txt_names, junit_names, reported = {}, [], [], set(), set(), {}
+    reports, empty, not_junit, unreadable_xml, txt_names, junit_names, reported = {}, [], [], [], set(), set(), {}
     # A rerun can start after the listing was saved. The jobs and the
     # top-level attempt folders can each show a later attempt.
     last = {r["id"]: max([r.get("run_attempt") or 1] + [j.get("run_attempt") or 1 for j in r.get("jobs", [])])
@@ -3141,11 +3147,14 @@ def cmd_flaky(a):
         got = failed_tests(folder, wf_, identities, a.short)
         reported[int(d)] = set(got[5])
         last[int(d)] = max([last[int(d)]] + list(got[6]))
+        unreadable_xml += [os.path.join(d, x) for x in got[7]]
         if got[0] is None or (not got[0] and not got[1] and got[2]):
             empty.append(d)
             not_junit += [os.path.join(d, x) for x in got[2]]
             continue
-        reports[int(d)] = got[:2] + (got[5],)
+        # A report that couldn't be read could have shown any test failing or passing:
+        # keep its explicit failures, but take no pass evidence from this run.
+        reports[int(d)] = (got[0], set() if got[7] else got[1], got[5])
         not_junit += [os.path.join(d, x) for x in got[2]]
         txt_names |= {(wf_, n) for n in got[3]}
         junit_names |= {(wf_, n) for n in got[4]}
@@ -3232,7 +3241,8 @@ def cmd_flaky(a):
                           "runs_with_multiple_bases": len(multiple_bases),
                           "branches_with_several_pull_requests": [{"branch": b, "pull_requests": n} for b, n in several],
                           "reruns_with_every_attempts_report": complete,
-                          "xml_not_junit": not_junit}, indent=2))
+                          "xml_not_junit": not_junit,
+                          "xml_unreadable": unreadable_xml}, indent=2))
         return
     print("reports read for %d runs; %d failed runs have none (unknown: never counted as a pass)"
           % (len(reports), unread))
@@ -3256,6 +3266,9 @@ def cmd_flaky(a):
         print("  folders with no report in them, counted as unread: %s" % ", ".join(empty[:10]))
     if not_junit:
         print("  XML files that aren't JUnit, not read: %s" % ", ".join(not_junit[:10]))
+    if unreadable_xml:
+        print("  report files that couldn't be read; their runs' passes aren't counted: %s"
+              % ", ".join(unreadable_xml[:10]))
     if no_pass:
         print("  workflows with failed.txt and no JUnit report, so no pass of a test can be seen and none of"
               " their failures can stand alone: %s" % ", ".join(no_pass))
