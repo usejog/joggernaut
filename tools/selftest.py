@@ -1438,6 +1438,15 @@ for line, flagged in (("pnpm test || true", True), ("pnpm test || exit 0", True)
                       ("pnpm test && grep done log || true", True), ("pnpm test; true;", True)):
     if bool(cheats_mod.swallowed_failures(line.splitlines())) != flagged:
         bad.append("cheats: swallowed_failures(%r) should be %r" % (line, flagged))
+for line, flagged in (("continue-on-error: ${{ true }}", True), ("continue-on-error: 'true'", True),
+                      ("continue-on-error: yes", True), ("continue-on-error: false", False),
+                      ("set +e", True), ("set +eo pipefail", True), ("set +o errexit", True),
+                      ("set -e", False), ("set +x", False), ("self.skipTest('no')", True),
+                      ("raise unittest.SkipTest('no')", True), ("  id-token: write", True),
+                      ("  pull-requests: write", True), ("  contents: read", False)):
+    hit = any(re.search(rx, line, re.I) for rx, _ in cheats_mod.ADDED_CHEATS)
+    if hit != flagged:
+        bad.append("cheats: ADDED_CHEATS(%r) should be %r" % (line, flagged))
 
 # A failed first attempt in the measured cohort makes the result not valid
 src = [json.loads(l) for l in open(E + "/ci-measure/repo/ci-history/after.jsonl")]

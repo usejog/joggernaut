@@ -3,13 +3,16 @@ import re
 import subprocess
 
 ADDED_CHEATS = [
-    (r"continue-on-error:\s*true", "continue-on-error"),
+    (r"continue-on-error:\s*(?:['\"]?(?:true|yes|on)['\"]?|\$\{\{\s*true\s*\}\})", "continue-on-error"),
     (r"\bretry\b|\bretries\b|\brerun|nick-fields/retry|flaky\s*=|--reruns|pytest\.mark\.flaky", "a retry"),
-    (r"@unittest\.skip|\bskipIf\b|\bskipUnless\b|pytest\.mark\.(skip|xfail)|\.skip\(|\bxit\(|\.only\(", "a skip or .only"),
+    (r"@unittest\.skip|\bskipIf\b|\bskipUnless\b|\bskipTest\b|\bSkipTest\b|pytest\.mark\.(skip|xfail)|\.skip\(|\bxit\(|\.only\(", "a skip or .only"),
+    (r"\bset\s+\+[a-zA-Z]*e[a-zA-Z]*(?=\s|$|[;&])|\bset\s+\+o\s+(?:errexit|pipefail)\b",
+     "shell error checking turned off"),
     (r"timeout-minutes:\s*\d{3,}", "a very long timeout"),
     (r"git\s+(push|commit)\b[^#\n]*--no-verify", "a push or commit with --no-verify"),
     (r"pull_request_target", "pull_request_target"),
-    (r"permissions:\s*write-all|contents:\s*write", "wider permissions"),
+    (r"permissions:\s*write-all|\b(?:contents|pull-requests|issues|actions|checks|statuses|id-token|attestations|packages|pages|deployments|security-events|discussions):\s*write\b",
+     "wider permissions"),
 ]
 
 
