@@ -3315,6 +3315,9 @@ SCCACHE = re.compile(r"^\s*(cache hits|cache misses|compile requests)\s+(\d+)\s*
 # labels and counters are printed here, never log text, so the log is asked for as it is. A
 # gh from before the flag refuses it by name, and is asked again without it.
 RAW_OUTPUT = "--allow-escape-sequences"
+# Tools and the runner wrap some log lines, including warning lines and cache outcomes, in
+# terminal colour sequences. Strip them before matching so a coloured line reads like a plain one.
+ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|[()#%][0-9A-Za-z]|[@-Z\\^_`{|}~])")
 
 
 def cmd_cachelog(a):
@@ -3335,7 +3338,7 @@ def cmd_cachelog(a):
         die(str(e))
     # Print only fixed outcome labels and counters, never log text.
     for line in out.splitlines():
-        text = re.sub(r"^\S+Z\s", "", line)
+        text = re.sub(r"^\S+Z\s", "", ANSI.sub("", line))
         for rx, label in CACHE_OUTCOMES:
             if rx.search(text):
                 k = None if label.endswith(": failed") else KEY.search(text)

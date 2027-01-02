@@ -1275,7 +1275,10 @@ with tempfile.TemporaryDirectory() as t:
     open(t + "/log", "w").write("".join("2026-11-01T09:00:0%d.0000000Z %s\n" % (i, line) for i, line in enumerate((
         "##[group]Run actions/cache@v4", "with:", "  path: ~/.pnpm-store", "  key: pnpm-Linux-9b2d",
         "Cache not found for input keys: pnpm-Linux-9b2d, pnpm-Linux-", "##[group]Run pnpm install --frozen-lockfile",
-        "\x1b[36;1mpnpm install --frozen-lockfile\x1b[0m", "Cache saved with key: pnpm-Linux-9b2d"))))
+        "\x1b[36;1mpnpm install --frozen-lockfile\x1b[0m", "Cache saved with key: pnpm-Linux-9b2d",
+        "\x1b[32mCache restored from key: pnpm-Linux-9b2d\x1b[0m",
+        "Cache restored from key: \x1b[36mpnpm-Linux-9b2d\x1b[0m",
+        "\x1b[33m##[warning]Failed to save: pnpm-Linux-9b2d\x1b[0m"))))
     tag = " key#" + hashlib.sha1(b"pnpm-linux-9b2d").hexdigest()[:8]
     for gh in ("new", "old", "gone"):
         r = subprocess.run([sys.executable, M, "cachelog", "--repo", "o/r", "--job", "7"], capture_output=True, text=True,
@@ -1283,7 +1286,9 @@ with tempfile.TemporaryDirectory() as t:
         if gh == "gone":
             if r.returncode != 2 or "HTTP 404" not in r.stderr:
                 bad.append("cachelog: a log gh can't read should stop, saying why\n" + r.stdout + r.stderr)
-        elif r.returncode != 0 or r.stdout.split("\n") != ["requested" + tag, "restore: miss" + tag, "save: saved" + tag, ""]:
+        elif r.returncode != 0 or r.stdout.split("\n") != [
+                "requested" + tag, "restore: miss" + tag, "save: saved" + tag,
+                "restore: hit" + tag, "restore: hit" + tag, "save: failed", ""]:
             bad.append("cachelog: a log with an escape sequence wasn't read through a %s gh\n%s%s" % (gh, r.stdout, r.stderr))
         if "\x1b" in r.stdout + r.stderr or "pnpm" in r.stdout or "private-sentinel" in r.stderr:
             bad.append("cachelog: the log's own text was printed (%s gh)\n%s" % (gh, r.stdout))
