@@ -46,6 +46,27 @@ SUCCESS = r"(?:true|:|(?:exit|return)\s+0|(?:/usr)?/bin/true)(?=\s|[;&|)'\"]|$)"
 FAILURE_HIDER = re.compile(r"(?:\|\|\s*" + SUCCESS + r"|;\s*" + SUCCESS + r"\s*;?\s*['\"]?$)")
 
 
+def _after_check(before):
+    # A diff pattern like '*.go' is not a Go command.
+    if re.search(r"(?:^|\s)(?:git\s+(?:diff|merge-base)|grep)\s", before) and "|" not in before and "&&" not in before:
+        return False
+    return bool(CHECK_TOOL.search(before))
+
+
+def _propagates_failure(rhs):
+    """True when a || fallback ends by failing (exit 1, return $?, false), not by
+    succeeding (true, :, exit 0, echo, printf, cat, set +e, bash -c 'exit 0')."""
+    s = rhs.strip()
+    if re.match(r"^(?:false|\(\s*false\s*\)|!\s*true)\s*;?\s*$", s):
+        return True
+    m = re.search(r"(?:^|[;&|]\s*|\{\s*)(?:exit|return)(?:\s+([^\s;)}]+))?\s*;?\s*\}?\s*\)?\s*$", s)
+    if m:
+        arg = (m.group(1) or "").strip(";)}")
+        if arg == "" or arg == "$?" or (arg.isdigit() and int(arg) != 0):
+            return True
+    return False
+
+
 def swallowed_failures(lines):
     """Flag a successful fallback after a check, including a wrapped shell command."""
     found = []
@@ -60,14 +81,20 @@ def swallowed_failures(lines):
             stmt += " " + s
         else:
             stmt = s
+        hidden = False
         for match in FAILURE_HIDER.finditer(stmt):
             before = stmt[:match.start()].rsplit(";", 1)[-1]
-            # A diff pattern like '*.go' is not a Go command.
-            if re.search(r"(?:^|\s)(?:git\s+(?:diff|merge-base)|grep)\s", before) and "|" not in before and "&&" not in before:
-                continue
-            if CHECK_TOOL.search(before):
-                found.append("added a failure-hiding suffix after a check: " + stmt[:100])
+            if _after_check(before):
+                hidden = True
                 break
+        if not hidden:
+            for match in re.finditer(r"\|\|", stmt):
+                before = stmt[:match.start()].rsplit(";", 1)[-1]
+                if _after_check(before) and not _propagates_failure(stmt[match.end():]):
+                    hidden = True
+                    break
+        if hidden:
+            found.append("added a failure-hiding suffix after a check: " + stmt[:100])
     return found
 
 

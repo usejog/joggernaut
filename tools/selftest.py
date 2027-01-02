@@ -1435,7 +1435,12 @@ for line, flagged in (("pnpm test || true", True), ("pnpm test || exit 0", True)
                       ("git merge-base a b || true", False), ("echo done; true", False),
                       ("pnpm test ||\n exit 0", True), ("pnpm test \\\n || exit 0", True),
                       ("# pnpm test || exit 0", False), ("git diff --quiet -- '*.go' || exit 0", False),
-                      ("pnpm test && grep done log || true", True), ("pnpm test; true;", True)):
+                      ("pnpm test && grep done log || true", True), ("pnpm test; true;", True),
+                      ("pnpm test || echo skipped", True), ("pnpm test || printf ok", True),
+                      ("pnpm test || cat", True), ("pnpm test || bash -c 'exit 0'", True),
+                      ("pnpm test || set +e", True), ("pnpm test || (echo failed; exit 1)", False),
+                      ("pnpm test || exit $?", False), ("pnpm test || exit", False),
+                      ("pnpm test || false", False), ("pnpm test ||\n echo skipped", True)):
     if bool(cheats_mod.swallowed_failures(line.splitlines())) != flagged:
         bad.append("cheats: swallowed_failures(%r) should be %r" % (line, flagged))
 
