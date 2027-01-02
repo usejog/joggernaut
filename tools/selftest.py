@@ -5169,6 +5169,12 @@ try:
     repo_check.check_evidence()
     if not any("expected a source, claim and grade" in e for e in repo_check.errors):
         bad.append("check.py accepted an extra column after an invalid grade")
+    for empty_ev in ("", "| Source | What it reports | Grade |\n|---|---|---|\n"):
+        open(ev_path, "w").write(empty_ev)
+        repo_check.errors.clear()
+        repo_check.check_evidence()
+        if not any("no graded evidence rows" in e for e in repo_check.errors):
+            bad.append("check.py accepted an evidence file with no graded rows: %r" % (empty_ev,))
     open(ev_path, "w").write("| Source | What it reports | Grade |\n|---|---|---|\n"
                              "| [A](https://example.com/a) | a claim | A |\n")
     del repo_check.errors[:]

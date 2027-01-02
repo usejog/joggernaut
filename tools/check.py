@@ -126,6 +126,7 @@ def check_skills():
 
 def check_evidence():
     for path in glob.glob("skills/*/references/evidence.md"):
+        valid_rows = 0
         for line in read_text(path).splitlines():
             row = line.strip()
             if not row.startswith("|"):
@@ -136,10 +137,17 @@ def check_evidence():
             if len(cells) != 3:
                 err("%s: expected a source, claim and grade in the evidence row" % path)
                 continue
+            bad = False
             if not re.fullmatch(r"\[[^]]+\]\(https://[^)\s]+\)", cells[0]):
                 err("%s: source cell needs one https link: %s" % (path, cells[0][:60]))
+                bad = True
             if cells[-1] not in ("A", "B", "C", "D"):
                 err("%s: grade must be A-D: %s" % (path, cells[-1]))
+                bad = True
+            if not bad:
+                valid_rows += 1
+        if valid_rows == 0:
+            err("%s: no graded evidence rows" % path)
 
 
 # A generic leak scan. The private deny-list stays private; this catches the
