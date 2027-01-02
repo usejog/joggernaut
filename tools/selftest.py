@@ -4481,6 +4481,18 @@ for case in sorted(glob.glob(E + "/ci-*/")):
                 bad.append("ci-guard passed a hook that hides a test failure\n" + r.stdout + r.stderr)
         if name == "ci-workflow":
             wf_path = os.path.join(work, ".github/workflows/ci.yml")
+            orig_wf = open(wf_path).read()
+            open(os.path.join(work, "PR.md"), "w").write("x\n")
+            for changed, msg in (
+                    (orig_wf.replace("  pull_request:\n", ""), "no pull_request trigger"),
+                    (orig_wf.replace("  pull_request:\n", "  pull_request:\n    paths: ['src/**']\n"),
+                     "path filter"),
+                    (orig_wf.replace("branches: [main]", "branches: [release]"), "main no longer runs CI")):
+                open(wf_path, "w").write(changed)
+                r = run([case + "check.py", work])
+                if r.returncode != 1 or msg not in r.stdout:
+                    bad.append("ci-workflow missed %s: %s%s" % (msg, r.stdout, r.stderr))
+            open(wf_path, "w").write(orig_wf)
             lines = open(wf_path).read().splitlines()
             out, after_jobs = [], False
             for line in lines:
