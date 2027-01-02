@@ -130,8 +130,23 @@ with tempfile.TemporaryDirectory() as t:
     r = run([M, "split", "--in", t + "/runs.jsonl", "--json"])
     got = json.loads(r.stdout) if r.returncode == 0 else {}
     want = len([i for i in range(len(rows)) if i % 4 == 0])
-    if got.get("catch_up_runs") != want or not 0.1 < got.get("catch_up_share", 0) < 0.5:
+    if got.get("catch_up_runs") != want or not 0.1 < got.get("catch_up_share", 0) < 0.5 \
+            or got.get("catch_up_known") is not True or got.get("catch_up_runs_without_message") != 0:
         bad.append("split: catch-up runs miscounted\n" + r.stdout + r.stderr)
+    for missing in (1, len(rows)):
+        sample = [dict(x) for x in rows]
+        for x in sample[-missing:]:
+            x.pop("head_message", None)
+        with open(t + "/partial.jsonl", "w") as f:
+            f.write("".join(json.dumps(x) + "\n" for x in sample))
+        r = run([M, "split", "--in", t + "/partial.jsonl", "--json"])
+        got = json.loads(r.stdout) if r.returncode == 0 else {}
+        r = run([M, "split", "--in", t + "/partial.jsonl"])
+        if got.get("catch_up_known") is not False or got.get("catch_up_runs_without_message") != missing \
+                or "catch-up runs: unknown" not in r.stdout \
+                or (missing < len(rows) and "lower bound" not in r.stdout):
+            bad.append("split: %d runs without commit messages were reported as known: %r\n%s"
+                       % (missing, got.get("catch_up_known"), r.stdout))
 # Cancelled copies of every run must not change the split (same cohort as the wait);
 # a second workflow gives a PR wait across workflows; forks are told apart by repo.
 with tempfile.TemporaryDirectory() as t:

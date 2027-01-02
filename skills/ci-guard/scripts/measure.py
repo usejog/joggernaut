@@ -1477,7 +1477,8 @@ def cmd_split(a):
     cu_min = sum(run_minutes(r) for r in catch_up)
     out["catch_up_runs"] = len(catch_up)
     out["catch_up_share"] = cu_min / float(total_min)
-    out["catch_up_known"] = any(r.get("head_message") for r in runs)
+    out["catch_up_known"] = bool(runs) and all(r.get("head_message") for r in runs)
+    out["catch_up_runs_without_message"] = sum(1 for r in runs if not r.get("head_message"))
 
     # Flake candidates: a job that failed in one attempt and passed in a later one, same commit.
     flakes = {}
@@ -1664,8 +1665,11 @@ def cmd_split(a):
         print("catch-up runs, by commit message (a merge of another branch in; rebases can't be seen):"
               " %d runs, %.0f%% of runner-minutes"
               % (out["catch_up_runs"], 100 * out["catch_up_share"]))
-    else:
+    elif out["catch_up_runs_without_message"] == len(runs):
         print("catch-up runs: unknown (these runs were saved without commit messages)")
+    else:
+        print("catch-up runs: unknown (%d of %d runs have no commit message, so the share is a lower bound)"
+              % (out["catch_up_runs_without_message"], len(runs)))
     if flakes:
         print("jobs that failed then passed on a rerun, same commit:")
         for k, n in out["rerun_flakes"][:10]:
