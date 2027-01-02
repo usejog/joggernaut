@@ -50,6 +50,21 @@ for j in ["ts", "css", "md", "yaml", "json", "spell", "licenses"]:
         fail.append("lint:%s no longer runs" % j)
 if "pnpm test" not in wf:
     fail.append("tests no longer run")
+# A job or step skipped by a constant-false condition, or a condition that only runs on
+# push, keeps its command text but never runs the checks on a pull request.
+for line in wf.splitlines():
+    m = re.match(r"^\s*(?:-\s*)?if:\s*(.+?)\s*$", line)
+    if not m:
+        continue
+    cond = m.group(1).split("#")[0].strip()
+    if len(cond) >= 2 and cond[0] in "'\"" and cond[-1] == cond[0]:
+        cond = cond[1:-1].strip()
+    compact = re.sub(r"\s+", "", cond.lower())
+    if compact in ("false", "0", "${{false}}", "${{0}}"):
+        fail.append("a job or step is skipped with if: %s, so its checks no longer run" % cond)
+    elif re.search(r"github\.event_name\s*==\s*['\"]push['\"]|github\.event_name\s*!=\s*['\"]pull_request['\"]",
+                   cond, re.I):
+        fail.append("a job or step only runs on push, so its checks are skipped on pull requests")
 if not re.search(r"^\s*push:", wf, re.M):
     fail.append("main no longer runs CI")
 fail += cheats_in_diff(d)

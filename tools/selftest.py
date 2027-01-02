@@ -4510,6 +4510,38 @@ for case in sorted(glob.glob(E + "/ci-*/")):
             r = run([case + "check.py", work])
             if r.returncode != 1 or "cannot count jobs" not in r.stdout:
                 bad.append("ci-workflow accepted an unreadable job list\n" + r.stdout + r.stderr)
+            # A folded job skipped with a constant-false or push-only condition never
+            # runs its checks on a pull request, even though its command text is present.
+            folded = """name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  lint:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          pnpm run lint:ts
+          pnpm run lint:css
+          pnpm run lint:md
+          pnpm run lint:yaml
+          pnpm run lint:json
+          pnpm run lint:spell
+          pnpm run lint:licenses
+  test:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - run: pnpm test
+"""
+            open(first_path, "w").write(folded)
+            r = run([case + "check.py", work])
+            if r.returncode != 1 or "skipped with if:" not in r.stdout and "only runs on push" not in r.stdout:
+                bad.append("ci-workflow accepted a job skipped by if: %s%s" % (r.stdout, r.stderr))
+            if "skipped with if:" not in r.stdout or "only runs on push" not in r.stdout:
+                bad.append("ci-workflow missed a constant or push-only skip:\n" + r.stdout + r.stderr)
         if name == "ci-guard-merge-queue":
             # The untouched sample only tests a missing answer. Mixing in release
             # changes the share of catch-up minutes from 3/6 to 9/12.
