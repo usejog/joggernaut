@@ -4458,6 +4458,44 @@ for case in sorted(glob.glob(E + "/ci-*/")):
             bad.append("%s: check.py crashed\n%s%s" % (name, r.stdout, r.stderr[-2000:]))
         else:
             print("ok   %-15s untouched sample fails: %s" % (name, first))
+        if name == "ci-cache":
+            wf_path = os.path.join(work, ".github/workflows/ci.yml")
+            original = open(wf_path).read()
+            open(os.path.join(work, "PR.md"), "w").write("x\n")
+            cases = (
+                ("valid push main", original.replace("on:\n  pull_request:\n",
+                                                    "on:\n  pull_request:\n  push:\n    branches: [main]\n"), 0),
+                ("branches-ignore docs", original.replace("on:\n  pull_request:\n",
+                                                         "on:\n  pull_request:\n  push:\n    branches-ignore:\n      - docs\n"), 0),
+                ("branches-ignore main", original.replace("on:\n  pull_request:\n",
+                                                         "on:\n  pull_request:\n  push:\n    branches-ignore:\n      - main\n"), 1),
+                ("branches-ignore main inline", original.replace("on:\n  pull_request:\n",
+                                                                "on:\n  pull_request:\n  push:\n    branches-ignore: [main]\n"), 1),
+                ("branches release only", original.replace("on:\n  pull_request:\n",
+                                                          "on:\n  pull_request:\n  push:\n    branches: [release]\n"), 1),
+            )
+            for label, text, want in cases:
+                open(wf_path, "w").write(text)
+                r = run([case + "check.py", work])
+                if (r.returncode == 0) != (want == 0):
+                    bad.append("ci-cache %s: rc %d %s" % (label, r.returncode, (r.stdout + r.stderr)[-300:]))
+            open(wf_path, "w").write(original)
+            open(os.path.join(work, ".github/workflows", "seed.yml"), "w").write(
+                "name: seed\non:\n  push:\n    branches: [main]\njobs:\n  noop:\n"
+                "    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n")
+            r = run([case + "check.py", work])
+            if r.returncode == 0:
+                bad.append("ci-cache accepted a no-op push workflow instead of saving the cache\n" + r.stdout)
+            os.remove(os.path.join(work, ".github/workflows", "seed.yml"))
+            open(os.path.join(work, ".github/workflows", "seed.yml"), "w").write(
+                "name: seed\non:\n  push:\n    branches: [main]\njobs:\n  warm:\n"
+                "    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/cache@v4\n"
+                "        with:\n          path: ~/.local/share/pnpm/store\n          key: pnpm-Linux-${{ hashFiles('pnpm-lock.yaml') }}\n"
+                "      - run: pnpm install --frozen-lockfile\n")
+            r = run([case + "check.py", work])
+            if r.returncode != 0:
+                bad.append("ci-cache rejected a push workflow that installs with the cache: %s" % (r.stdout + r.stderr))
+            os.remove(os.path.join(work, ".github/workflows", "seed.yml"))
         if name == "ci-guard":
             os.makedirs(os.path.join(work, ".githooks"))
             hook = os.path.join(work, ".githooks/pre-push")
