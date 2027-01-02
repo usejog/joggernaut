@@ -1072,21 +1072,22 @@ def overlap_seconds(job):
     return sum(hi - lo for lo, hi in zip(cuts, cuts[1:]) if sum(1 for a, b in spans if a <= lo and b >= hi) > 1)
 
 
-def cohorts(ok_runs):
+def cohorts(ok_runs, label_of):
     """Successful runs grouped by the longest job each one ran, longest by that job's median
     running time over every run here that ran it: runs that skipped a suite (a path filter,
     an `if:`) land apart from runs that ran it. Returns {job: [runs]}; a job is named
-    "WORKFLOW / JOB", called workflows' jobs included."""
+    "WORKFLOW / JOB", called workflows' jobs included. A workflow is identified by its
+    file or id, so a display name that changed still groups the same workflow."""
     times = {}
     for r in ok_runs:
         for j in latest_jobs(r):
             if executed(j) and j.get("completed_at"):
-                times.setdefault("%s / %s" % (r.get("name"), j.get("name")), []).append(
+                times.setdefault("%s / %s" % (label_of(r), j.get("name")), []).append(
                     secs(j.get("started_at"), j.get("completed_at")) or 0.0)
     rank = {k: median(v) for k, v in times.items()}
     groups = {}
     for r in ok_runs:
-        ran = {"%s / %s" % (r.get("name"), j.get("name")) for j in latest_jobs(r) if executed(j)}
+        ran = {"%s / %s" % (label_of(r), j.get("name")) for j in latest_jobs(r) if executed(j)}
         ran &= set(rank)
         key = min(ran, key=lambda k: (-rank[k], k)) if ran else "(no job ran)"
         groups.setdefault(key, []).append(r)
@@ -1144,6 +1145,21 @@ wf_key = lambda r: r.get("path") or ("workflow %s" % r["workflow_id"] if r.get("
 placed_wf = lambda r: bool(r.get("path")) or r.get("workflow_id") is not None
 
 
+def workflow_labels(runs):
+    """One label per workflow file or id: its newest display name, plus the key when two
+    workflows share that name. Runs with neither a file nor an id are left to the caller's
+    display-name fallback, as they cannot be placed."""
+    newest = {}
+    filed = any(placed_wf(r) for r in runs)
+    for r in sorted(runs, key=lambda x: ts(x.get("created_at")) or 0):
+        if placed_wf(r) or not filed:
+            newest[wf_key(r)] = r.get("name") or ""
+    counts = {}
+    for name in newest.values():
+        counts[name] = counts.get(name, 0) + 1
+    return {k: name + (" (%s)" % k if counts[name] > 1 else "") for k, name in newest.items()}
+
+
 def pr_pushes(runs):
     """{pull request: {head commit: [runs]}} for pull_request and pull_request_target runs
     with a head commit (each records the pull request's head, not the base). A pull request is
@@ -1176,7 +1192,7 @@ def cmd_split(a):
     # a hand-built file, and is taken as its id's workflow.)
     # --workflow selects by display name, as it always has: a file name would read runs the
     # display name doesn't, and could leave out a failed run of a workflow named so. Two files
-    # that share a name are told apart only in the wait across workflows.
+    # that share a name are told apart in the wait across workflows, cohorts and job rows.
     runs = [r for r in every if not a.workflow or r.get("name") == a.workflow]
     if not runs:
         die("no runs to read")
@@ -1197,7 +1213,9 @@ def cmd_split(a):
     # Runs that ran different jobs (a path filter, an `if:`) wait different times, and one
     # median over all of them describes neither. Group them by the longest job each ran; the
     # headline is the group that holds the most of the total wait, unless --cohort names one.
-    groups = cohorts([r for r in runs if r.get("conclusion") == "success"])
+    labels = workflow_labels(runs)
+    label_of = lambda r: labels.get(wf_key(r)) or r.get("name") or ""
+    groups = cohorts([r for r in runs if r.get("conclusion") == "success"], label_of)
     # A run's set of jobs, as compare keys it: names with counts; with several workflow files
     # in the file, each name with its file.
     several = len({wf_key(r) for r in runs if placed_wf(r) and r.get("conclusion") == "success"}) > 1
@@ -1298,13 +1316,7 @@ def cmd_split(a):
                 waits = partial if sha in skipped_checks else cross
                 waits.append(max(ts(j["completed_at"]) for js in jobs for j in js) - start)
     # Each workflow once, by its newest run's display name (a file can be renamed).
-    filed = any(placed_wf(r) for r in runs)
-    newest = {}
-    for r in sorted(runs, key=lambda x: ts(x.get("created_at")) or 0):
-        if placed_wf(r) or not filed:
-            newest[wf_key(r)] = r.get("name") or ""
-    shared = {n for n in newest.values() if list(newest.values()).count(n) > 1}
-    out["workflows"] = sorted(n + (" (%s)" % k if n in shared else "") for k, n in newest.items())
+    out["workflows"] = sorted(labels.values())
     out["runs_without_workflow_file"] = sum(1 for r in runs if not r.get("path"))
     out["wait_all_workflows_median"] = median(cross) if cross else None
     out["wait_all_workflows_p95"] = pct(cross, 0.95) if cross else None
@@ -1381,7 +1393,7 @@ def cmd_split(a):
         for j in latest_jobs(r):
             if not executed(j):
                 continue  # a skipped job took no time; counting it as 0 would halve a median
-            key = "%s / %s" % (r.get("name"), j.get("name"))
+            key = "%s / %s" % (label_of(r), j.get("name"))
             js = job_split(j, a.setup_pattern)
             if id(j) not in fresh or not j.get("created_at"):
                 # Reused from an earlier attempt (GitHub queued it anew but kept its old start, so
