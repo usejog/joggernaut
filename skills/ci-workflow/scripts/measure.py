@@ -430,23 +430,31 @@ def runs_from_dir(path, need_jobs=True):
         named = re.search(r"jobs-(\d+)\.json$", os.path.basename(f))
         for v in flat:
             if isinstance(v, dict) and "workflow_runs" in v:
+                if not isinstance(v["workflow_runs"], list) or type(v.get("total_count")) is not int \
+                        or v["total_count"] < 0:
+                    die("%s: a runs page needs a workflow_runs list and a non-negative integer"
+                        " total_count; save the pages again" % f)
                 for r in v["workflow_runs"]:
                     keep(runs, r, "run")
                     listed.add(r["id"])
-                total = max(total or 0, v.get("total_count") or 0)
+                total = max(total or 0, v["total_count"])
             elif isinstance(v, dict) and "jobs" in v:
+                if not isinstance(v["jobs"], list) or type(v.get("total_count")) is not int \
+                        or v["total_count"] < 0:
+                    die("%s: a jobs page needs a jobs list and a non-negative integer total_count;"
+                        " save the pages again" % f)
                 if not v["jobs"] and named:
                     # An empty page names no run; the file name the docs give does. A run GitHub
                     # lists no jobs for (a startup failure, one waiting for approval) is read whole,
                     # unless the page's own count says jobs are missing.
                     rid = int(named.group(1))
                     jobs.setdefault(rid, {})
-                    job_total[rid] = max(job_total.get(rid, 0), v.get("total_count") or 0)
+                    job_total[rid] = max(job_total.get(rid, 0), v["total_count"])
                 for j in v["jobs"]:
                     if not isinstance(j, dict) or "run_id" not in j or "id" not in j:
                         die("%s: a job without run_id or id; save each answer as gh api prints it" % f)
                     keep(jobs.setdefault(j["run_id"], {}), j, "job")
-                    job_total[j["run_id"]] = max(job_total.get(j["run_id"], 0), v.get("total_count") or 0)
+                    job_total[j["run_id"]] = max(job_total.get(j["run_id"], 0), v["total_count"])
             elif isinstance(v, dict) and "conclusion" in v and all(isinstance(v.get(k), int) for k in ("id", "run_attempt")):
                 attempts = earlier.setdefault(v["id"], {})
                 if attempts.setdefault(v["run_attempt"], v["conclusion"]) != v["conclusion"]:

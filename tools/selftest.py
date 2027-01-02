@@ -1863,6 +1863,24 @@ with tempfile.TemporaryDirectory() as t:
                 bad.append("split --runs-dir: conflicting copies of a %s passed\n%s" % (reason, r.stderr))
         elif r.returncode != 0 or json.loads(r.stdout)["runner_minutes"]["success"] != 2:
             bad.append("split --runs-dir: an identical page should count once\n" + r.stderr)
+    # A saved page without its count can't prove it holds every run or job: refuse it,
+    # rather than silently reading a partial history.
+    _save_dir(t + "/nocount", [row])
+    jp = t + "/nocount/jobs-%d.json" % row["id"]
+    pages = json.load(open(jp))
+    pages[0].pop("total_count")
+    json.dump(pages, open(jp, "w"))
+    r = run([M, "split", "--runs-dir", t + "/nocount", "--json"])
+    if r.returncode != 2 or "total_count" not in r.stderr:
+        bad.append("split --runs-dir: a jobs page with no total_count was read\n" + r.stderr)
+    _save_dir(t + "/noruncount", [row])
+    rp = t + "/noruncount/runs.json"
+    pages = json.load(open(rp))
+    pages[0].pop("total_count")
+    json.dump(pages, open(rp, "w"))
+    r = run([M, "split", "--runs-dir", t + "/noruncount", "--json"])
+    if r.returncode != 2 or "total_count" not in r.stderr:
+        bad.append("split --runs-dir: a runs page with no total_count was read\n" + r.stderr)
 
 
 NO_PROCESS = r"""
