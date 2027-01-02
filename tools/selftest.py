@@ -4084,6 +4084,26 @@ with tempfile.TemporaryDirectory() as t:
     got = json.loads(_split(t, rows, "--json").stdout or "{}")
     if got.get("job_sets") != 1 or got.get("workflows") != ["Checks"]:
         bad.append("split: a renamed workflow made two sets or two workflows: %r %r" % (got.get("job_sets"), got.get("workflows")))
+    # A renamed workflow stays one cohort and one job row, under its newest name.
+    rows = [_run(k, [_job("test", 9000 * k, 9000 * k + 1, 9000 * k + (120 if k < 5 else 30))], 9000 * k,
+                 name="CI" if k < 5 else "Checks") for k in range(10)]
+    got = json.loads(_split(t, rows, "--json").stdout or "{}")
+    cohorts = {c["longest_job"]: c for c in got.get("cohorts") or []}
+    if (list(cohorts) != ["Checks / test"] or cohorts["Checks / test"]["runs"] != 10
+            or cohorts["Checks / test"]["median"] != 75 or (got.get("headline") or {}).get("runs") != 10
+            or [(j["job"], j["runs"]) for j in got.get("jobs") or []] != [("Checks / test", 10)]
+            or got.get("workflows") != ["Checks"]):
+        bad.append("split: a renamed workflow split its cohorts/jobs: %r %r" % (got.get("cohorts"), got.get("jobs")))
+    # Two workflow files share a display name: their cohorts and job rows stay apart by file.
+    rows = []
+    for k in range(10):
+        x = _run(k, [_job("test", 9500 * k, 9500 * k + 1, 9500 * k + 60)], 9500 * k, name="CI")
+        x["path"], x["workflow_id"] = (".github/workflows/a.yml", 1) if k < 5 else (".github/workflows/b.yml", 2)
+        rows.append(x)
+    got = json.loads(_split(t, rows, "--json").stdout or "{}")
+    if sorted(c["longest_job"] for c in got.get("cohorts") or []) != [
+            "CI (.github/workflows/a.yml) / test", "CI (.github/workflows/b.yml) / test"]:
+        bad.append("split: two files sharing a display name were pooled: %r" % (got.get("cohorts"),))
     # Runs saved with no file count under --workflow by their display name, and a missing file
     # doesn't make another set of jobs.
     rows = []
