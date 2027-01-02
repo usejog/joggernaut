@@ -1266,7 +1266,13 @@ def cmd_split(a):
     partial = []
     red = {r.get("head_sha") for r in every if r.get("conclusion") not in ("success", "skipped", "neutral")}
     if len(checks_) > 1 or (any(placed_wf(r) for r in runs) and not all(placed_wf(r) for r in runs)):
-        for sha, rs in ((sha, rs) for by_head in pushes.values() for sha, rs in by_head.items()):
+        # A commit is one wait, wherever its runs were filed: numbered pull request and
+        # branch-keyed runs of the same head commit belong together.
+        by_sha = {}
+        for by_head in pushes.values():
+            for sha, rs in by_head.items():
+                by_sha.setdefault(sha, []).extend(rs)
+        for sha, rs in by_sha.items():
             failed = sha in red
             rs = sorted((x for x in rs if x.get("conclusion") == "success"),
                         key=lambda x: (ts(x["created_at"]), x["id"]))

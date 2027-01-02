@@ -5179,6 +5179,27 @@ finally:
     os.chdir(_here)
     shutil.rmtree(_ev_dir)
 
+# One commit's wait across workflows is counted once, even when some of its runs were
+# filed under a pull request and others by branch after the pull request closed.
+with tempfile.TemporaryDirectory() as t:
+    def cross_run(rid, name, path, sha, prs, t0):
+        x = _fr(rid, 1, True)
+        x.update(id=rid, name=name, path=path, head_sha=sha, pull_requests=list(prs),
+                 created_at=_at(t0), run_started_at=_at(t0), updated_at=_at(t0 + 40))
+        x["jobs"] = [_job("test", t0, t0 + 1, t0 + 40)]
+        return x
+    sha = "c" * 40
+    rows = [cross_run(9001, "CI", ".github/workflows/ci.yml", sha, [1], 0),
+            cross_run(9002, "Lint", ".github/workflows/lint.yml", sha, [1], 1),
+            cross_run(9003, "CI", ".github/workflows/ci.yml", sha, [], 0),
+            cross_run(9004, "Lint", ".github/workflows/lint.yml", sha, [], 1)]
+    with open(t + "/r.jsonl", "w") as f:
+        f.write("".join(json.dumps(x) + "\n" for x in rows))
+    got = json.loads(run([M, "split", "--in", t + "/r.jsonl", "--json"]).stdout)
+    if got.get("wait_all_workflows_commits") != 1 or got.get("wait_all_workflows_median") != 41.0:
+        bad.append("split: one commit filed under two keys was counted twice: %r %r" %
+                   (got.get("wait_all_workflows_commits"), got.get("wait_all_workflows_median")))
+
 # ci-guard's pre-push template, in scratch git repositories under each shell present
 import selftest_hook  # noqa: E402
 selftest_hook.selftest(bad)
