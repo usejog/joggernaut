@@ -3967,6 +3967,13 @@ with tempfile.TemporaryDirectory() as t:
     if sum(x["runs"] for x in v.get("job_sets", {}).get("before", [])) != v.get("before_runs") \
             or v.get("before_runs") != 5 or not any("can't tell which" in x[2] for x in v.get("excluded", [])):
         bad.append("compare #35: job_sets and timings count different runs: %r %r" % (v.get("job_sets"), v.get("before_runs")))
+    # A skipped namesake job never ran, so it doesn't make one executed job ambiguous.
+    skip = _J("test", 0, 0, labels=(), conclusion="skipped")
+    before = [_cr(20000 + i, [_J("test", 0, 100 + i), dict(skip)]) for i in range(5)]
+    after = [_cr(20100 + i, [_J("test", 0, 30 + i), dict(skip)]) for i in range(5)]
+    v, r = _cmp(t, before, after, "--job", "test")
+    if v.get("verdict_code") != "faster" or v.get("before_runs") != 5 or v.get("after_runs") != 5:
+        bad.append("compare: a skipped namesake job stopped --job timing: %r" % (v,))
 
 
 # split: workflows by file (#7), pull_request_target (#14), mixed headline groups (#23),

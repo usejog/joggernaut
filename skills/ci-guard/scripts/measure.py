@@ -1862,6 +1862,7 @@ def timed_runs(runs, a, side, excluded, cache, keep=None):
             if a.job:
                 # By name and runner, so a matrix leg on another runner isn't taken for it.
                 js = [j for j in latest_jobs(r) if j.get("name") == a.job
+                      and j.get("conclusion") != "skipped"
                       and (not a.label or a.label in (j.get("labels") or []))]
                 if not js:
                     why = "no job %s%s" % (a.job, " on runner %s" % a.label if a.label else "")
