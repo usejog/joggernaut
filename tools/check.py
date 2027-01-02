@@ -160,7 +160,8 @@ LEAKS = [
     (re.compile(r"\b[\w-]+\.(internal|corp|lan)\b"), "an internal hostname"),
 ]
 LEAK_ALLOW = {"noreply@anthropic.com"}
-SKIP_DIRS = {".git", ".jj", "node_modules", "__pycache__"}
+# .joggernaut holds private saved run histories and reports, gitignored and never committed.
+SKIP_DIRS = {".git", ".jj", ".joggernaut", "node_modules", "__pycache__"}
 
 
 def check_leaks():

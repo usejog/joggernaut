@@ -5096,6 +5096,14 @@ try:
     repo_check.check_leaks()
     if not any(e.startswith("tools/check.py:") for e in repo_check.errors):
         bad.append("check.py leak scan skipped tools/check.py itself: %r" % repo_check.errors)
+    shutil.rmtree("tools")
+    os.makedirs(".joggernaut")
+    with open(".joggernaut/saved-report.txt", "w") as f:
+        f.write("local path /Users/" + "alice/report\n")
+    del repo_check.errors[:]
+    repo_check.check_leaks()
+    if repo_check.errors:
+        bad.append("check.py leak scan read the private .joggernaut folder: %r" % repo_check.errors)
     if len(bad) == _before:
         print("ok   check.py leak scan finds a leak after an allowed address on the same line")
 finally:
