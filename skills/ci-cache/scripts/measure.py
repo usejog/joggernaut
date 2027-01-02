@@ -2709,6 +2709,24 @@ def case_outcome(tc):
     return "passed"
 
 
+def is_empty_junit(root):
+    """A valid JUnit report for a shard that ran no tests: every container declares
+    tests="0" or no total, no container declares failures, errors or skips, and no
+    failure or error element is present. An attribute-less empty suite is left to
+    the caller's error, since it may be a broken report."""
+    containers = [e for e in root.iter() if local(e.tag) in ("testsuite", "testsuites")]
+    totals = [(e.get("tests") or "").strip() for e in containers]
+    if "0" not in totals or any(t not in ("", "0") for t in totals):
+        return False
+    for e in containers:
+        for k in ("errors", "failures", "skipped", "disabled"):
+            if (e.get(k) or "").strip() not in ("", "0"):
+                return False
+        if any(local(c.tag) in FAILED_TAGS for c in e):
+            return False
+    return True
+
+
 def junit_results(path):
     """Map test id -> list of outcomes (passed, failed, skipped), one per copy.
 
@@ -2801,6 +2819,8 @@ def junit_results(path):
         if cases != sum(local(c.tag) == "testcase" for c in root.iter()):
             die("unsupported testcase nesting in %s. The comparison is unverified" % f)
         if not cases:
+            if is_empty_junit(root):
+                continue  # an empty shard report: no tests ran, not an invalid report
             die("no test cases in %s; is it a JUnit report?" % f)
         # Every container's declared totals, the root and nested <testsuites> included. Per
         # container, errors and failures apart: the declared count, and how many no case or
@@ -3044,9 +3064,13 @@ def failed_tests(folder, workflow, identities, short=False):
             except ET.ParseError:
                 root_ = None
             # Not JUnit (coverage.xml, say), or JUnit with no cases: no evidence; named, not read.
-            if (root_ is None or local(root_.tag) not in ("testsuite", "testsuites")
-                    or not any(local(e.tag) == "testcase" for e in root_.iter())):
+            # A valid report for an empty shard (tests="0", no failures) is silently skipped.
+            if root_ is None or local(root_.tag) not in ("testsuite", "testsuites"):
                 skipped.append(os.path.relpath(path, folder))
+                continue
+            if not any(local(e.tag) == "testcase" for e in root_.iter()):
+                if not is_empty_junit(root_):
+                    skipped.append(os.path.relpath(path, folder))
                 continue
             found = True
             where = leg(path)

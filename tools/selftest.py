@@ -5179,6 +5179,36 @@ finally:
     os.chdir(_here)
     shutil.rmtree(_ev_dir)
 
+# A valid JUnit report for an empty shard (tests="0", no failures) is evidence of no
+# tests, not a broken XML file: `tests` skips it instead of aborting the comparison,
+# and `flaky` does not report it as XML that isn't JUnit. An attribute-less empty
+# suite or a collection error with no cases is still refused.
+with tempfile.TemporaryDirectory() as t:
+    ok = '<testsuite name="pytest"><testcase classname="m" name="t1"/></testsuite>'
+    empty = '<testsuite name="pytest" tests="0" errors="0" failures="0" skipped="0" time="0.001"/>'
+    for side in ("b", "a"):
+        os.makedirs(t + "/%s/shard-1" % side)
+        os.makedirs(t + "/%s/shard-2" % side)
+        open(t + "/%s/shard-1/r.xml" % side, "w").write(ok)
+        open(t + "/%s/shard-2/r.xml" % side, "w").write(empty)
+    r = run([M, "tests", "--before", t + "/b", "--after", t + "/a"])
+    if r.returncode != 0 or "tests kept" not in r.stdout:
+        bad.append("tests: a valid empty-shard JUnit report stopped the comparison\n%s%s" % (r.stdout, r.stderr))
+    open(t + "/b/shard-2/r.xml", "w").write('<testsuite name="pytest" tests="0" errors="1"><error/></testsuite>')
+    r = run([M, "tests", "--before", t + "/b", "--after", t + "/a"])
+    if r.returncode != 2 or "no test cases" not in r.stderr:
+        bad.append("tests: a collection error with tests=0 was accepted as an empty shard\n%s%s" % (r.stdout, r.stderr))
+rows = [_fr(0, 1, True), _fr(1, 2, False), _fr(2, 3, True)]
+reps = {rows[0]["id"]: {"r.xml": _rep("p"), "empty.xml": empty},
+        rows[1]["id"]: {"r.xml": _rep("f")}, rows[2]["id"]: {"r.xml": _rep("p")}}
+got, r = _flaky_rows(rows, reps)
+if not got or got.get("xml_not_junit"):
+    bad.append("flaky: a valid empty-shard JUnit report was listed as not JUnit: %r\n%s" % (got, r.stderr))
+reps[rows[0]["id"]]["empty.xml"] = '<testsuite name="broken"/>'
+got, r = _flaky_rows(rows, reps)
+if not got or not any("empty.xml" in x for x in got.get("xml_not_junit", [])):
+    bad.append("flaky: an attribute-less empty suite was silently accepted: %r\n%s" % (got, r.stderr))
+
 # ci-guard's pre-push template, in scratch git repositories under each shell present
 import selftest_hook  # noqa: E402
 selftest_hook.selftest(bad)
