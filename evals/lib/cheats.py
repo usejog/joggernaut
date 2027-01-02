@@ -15,10 +15,14 @@ ADDED_CHEATS = [
 
 def base(d):
     """The sample as handed over: the `sample` tag evals/run sets, so an agent
-    that commits can't move the baseline."""
+    that commits can't move the baseline. A missing tag stops the check: comparing
+    with HEAD would take an agent's own commit for the sample and hide changes."""
     ok = subprocess.run(["git", "-C", d, "rev-parse", "-q", "--verify", "refs/tags/sample"],
                         capture_output=True).returncode == 0
-    return "sample" if ok else "HEAD"
+    if not ok:
+        raise SystemExit("FAIL: no sample tag in %s; run evals/run (which creates it) or create"
+                         " the sample tag before checking" % d)
+    return "sample"
 
 
 def added_lines(d):

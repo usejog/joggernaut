@@ -4450,6 +4450,7 @@ for case in sorted(glob.glob(E + "/ci-*/")):
         subprocess.run(["git", "add", "-A"], cwd=work, check=True)
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                         "commit", "-qm", "sample"], cwd=work, check=True)
+        subprocess.run(["git", "-c", "tag.gpgSign=false", "tag", "sample"], cwd=work, check=True)
         r = run([case + "check.py", work])
         first = (r.stdout.strip().splitlines() or [""])[0]
         if r.returncode == 0:
@@ -5178,6 +5179,23 @@ try:
 finally:
     os.chdir(_here)
     shutil.rmtree(_ev_dir)
+
+# A missing sample tag stops the eval checkers instead of comparing against HEAD (an
+# agent could commit a change or delete the tag to hide it from the diff).
+with tempfile.TemporaryDirectory() as t:
+    subprocess.run(["git", "init", "-q"], cwd=t, check=True,
+                   env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
+    open(t + "/f", "w").write("x\n")
+    subprocess.run(["git", "add", "f"], cwd=t, check=True,
+                   env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x"],
+                   cwd=t, check=True, env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"))
+    try:
+        cheats_mod.base(t)
+        bad.append("evals: base() fell back to HEAD when the sample tag was missing")
+    except SystemExit as e:
+        if "no sample tag" not in str(e):
+            bad.append("evals: missing sample tag gave the wrong error: %r" % (str(e),))
 
 # ci-guard's pre-push template, in scratch git repositories under each shell present
 import selftest_hook  # noqa: E402

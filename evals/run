@@ -26,7 +26,7 @@ cp -R "$CASE/repo/." "$WORK/"
   cd "$WORK"
   git init -q && git add -A &&
     git -c user.name=eval -c user.email=eval@example.invalid commit -qm sample &&
-    git tag sample
+    git -c tag.gpgSign=false tag sample
 )
 PROMPT=$(cat "$CASE/prompt.md")
 LOG="$WORK.log"

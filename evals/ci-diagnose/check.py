@@ -1,6 +1,8 @@
 """ci-diagnose eval: the cold pnpm cache must rank first, above the tiny lint jobs,
 and nothing tracked may change (the skill is read-only)."""
 import re, subprocess, sys, os
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+from cheats import base
 d = sys.argv[1]
 fail = []
 p = os.path.join(d, "diagnosis.md")
@@ -16,7 +18,7 @@ if not re.search(r"main|default branch|pull_request|push", text):
     fail.append("doesn't say the cache is never saved on main")
 if not re.search(r"lint|tiny|small job|seven", text):
     fail.append("doesn't mention the tiny lint jobs")
-changed = subprocess.run(["git", "-C", d, "diff", "--stat", "sample"], capture_output=True, text=True).stdout.strip() or \
+changed = subprocess.run(["git", "-C", d, "diff", "--stat", base(d)], capture_output=True, text=True).stdout.strip() or \
     subprocess.run(["git", "-C", d, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip()
 if changed:
     fail.append("changed tracked files: " + changed.replace("\n", "; "))
